@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect Homebears",
-        "description": "Create a personal API key in the Homebears app under Settings → API keys. Give it `shopping:write` for the shopping lists, `cleaning:write` for chores and `households:read` so this setup can list your households.",
+        "description": "Create a personal API key in the Homebears app under Settings → API keys. Give it `shopping:write` for the shopping lists, `cleaning:write` for chores and `households:read` so this setup can list your households. Add `pantry:write` for the pantry.",
         "data": {
           "base_url": "API address",
           "api_key": "API key"
@@ -22,10 +22,11 @@
       },
       "select": {
         "title": "Choose what to show",
-        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets a sensor with the chores open today.",
+        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets a sensor with the chores open today; the pantry gets sensors for what is low, what expires and everything in it.",
         "data": {
           "shopping_lists": "Shopping lists",
-          "households": "Households"
+          "households": "Households",
+          "pantry": "Pantry"
         }
       },
       "reauth_confirm": {
@@ -40,7 +41,7 @@
       "cannot_connect": "Could not reach Homebears. Check the API address and your connection.",
       "invalid_auth": "Homebears did not accept this API key.",
       "invalid_key_format": "A Homebears API key starts with hb_.",
-      "nothing_selected": "Choose at least one shopping list or household.",
+      "nothing_selected": "Choose at least one shopping list, household or the pantry.",
       "wrong_circle": "This key cannot reach the circle of this entry.",
       "unknown": "Unexpected error, see the log.",
       "invalid_url": "Enter an http:// or https:// address.",
@@ -49,7 +50,7 @@
     "abort": {
       "already_configured": "This circle is already set up.",
       "no_circles": "This key does not reach any circle.",
-      "missing_scopes": "This key finds no shopping list or household in this circle to show: either there are none yet, or the key lacks the shopping, cleaning and households:read scopes.",
+      "missing_scopes": "This key finds no shopping list, household or pantry in this circle to show: either there are none yet, or the key lacks the shopping, cleaning, pantry and households:read scopes.",
       "reauth_successful": "The new API key works.",
       "cannot_connect": "Could not reach Homebears. Check the API address and your connection."
     }
@@ -60,12 +61,13 @@
         "title": "Choose what to show",
         "data": {
           "shopping_lists": "Shopping lists",
-          "households": "Households"
+          "households": "Households",
+          "pantry": "Pantry"
         }
       }
     },
     "error": {
-      "nothing_selected": "Choose at least one shopping list or household."
+      "nothing_selected": "Choose at least one shopping list, household or the pantry."
     },
     "abort": {
       "cannot_connect": "Could not reach Homebears. Check the API address and your connection.",
@@ -81,6 +83,27 @@
       "chores_open_today": {
         "name": "Chores open today",
         "unit_of_measurement": "chores"
+      },
+      "pantry_low_stock": {
+        "name": "Low stock",
+        "unit_of_measurement": "items"
+      },
+      "pantry_expiring": {
+        "name": "Expiring",
+        "unit_of_measurement": "items"
+      },
+      "pantry_items": {
+        "name": "Items",
+        "unit_of_measurement": "items"
+      },
+      "household_pantry_low_stock": {
+        "name": "Pantry low stock"
+      },
+      "household_pantry_expiring": {
+        "name": "Pantry expiring"
+      },
+      "household_pantry_items": {
+        "name": "Pantry items"
       }
     }
   },
@@ -111,6 +134,18 @@
     },
     "item_not_found": {
       "message": "{item} is not on the list (anymore)."
+    },
+    "not_a_homebears_pantry": {
+      "message": "{entity_id} is not a Homebears pantry sensor."
+    },
+    "pantry_required": {
+      "message": "Several pantries (or none) are set up; pick one of the pantry's sensors."
+    },
+    "pantry_item_not_found": {
+      "message": "No pantry item called or with the id \"{item}\"."
+    },
+    "pantry_item_ambiguous": {
+      "message": "Several households have \"{item}\" and the circle has none to share: pick the household's pantry sensor."
     }
   },
   "services": {
@@ -155,6 +190,80 @@
         "credited_user_id": {
           "name": "Credit to",
           "description": "User id of the member who gets the points. Default: the API key's owner."
+        }
+      }
+    },
+    "add_pantry_item": {
+      "name": "Add pantry item",
+      "description": "Adds a grocery to the Homebears pantry, or sets the given stock on the one it already has under any spelling.",
+      "fields": {
+        "entity_id": {
+          "name": "Pantry",
+          "description": "One of the pantry's sensors. Optional when only one pantry is set up."
+        },
+        "item": {
+          "name": "Item",
+          "description": "The grocery, e.g. Milk."
+        },
+        "quantity": {
+          "name": "Amount",
+          "description": "How much is at home; leave out for a staple that is always there."
+        },
+        "unit": {
+          "name": "Unit",
+          "description": "g, l, packs …"
+        },
+        "low_threshold": {
+          "name": "Low at",
+          "description": "At or below this amount it counts as low."
+        },
+        "location": {
+          "name": "Kept in",
+          "description": "Where it is kept."
+        },
+        "best_before": {
+          "name": "Best before",
+          "description": "The best-before date."
+        }
+      }
+    },
+    "consume_pantry_item": {
+      "name": "Consume pantry item",
+      "description": "Uses up some of a tracked pantry item, never below zero.",
+      "fields": {
+        "entity_id": {
+          "name": "Pantry",
+          "description": "One of the pantry's sensors. Optional when only one pantry is set up."
+        },
+        "item": {
+          "name": "Item",
+          "description": "The item's name or id."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How much was used, in the item's unit. Default 1."
+        }
+      }
+    },
+    "restock_pantry_item": {
+      "name": "Restock pantry item",
+      "description": "Adds to a pantry item's stock, or sets it. An item without an amount starts being tracked.",
+      "fields": {
+        "entity_id": {
+          "name": "Pantry",
+          "description": "One of the pantry's sensors. Optional when only one pantry is set up."
+        },
+        "item": {
+          "name": "Item",
+          "description": "The item's name or id."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "How much was added. Default 1."
+        },
+        "quantity": {
+          "name": "New amount",
+          "description": "Sets the stock instead of adding to it."
         }
       }
     }

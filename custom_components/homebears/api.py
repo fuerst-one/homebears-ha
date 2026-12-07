@@ -111,6 +111,23 @@ class HomebearsClient:
             _credit(credited_user_id),
         )
 
+    async def get_pantry(self, circle_id: str) -> list[Json]:
+        return await self._get_all(_path("circles", circle_id, "pantry"))
+
+    async def add_pantry_item(self, circle_id: str, name: str, stock: Json | None = None) -> Json:
+        """Adds a grocery, or sets the given stock on the one the pantry has under any spelling."""
+        return await self._request("POST", _path("circles", circle_id, "pantry"), {"name": name, **(stock or {})})
+
+    async def consume_pantry_item(self, circle_id: str, item_id: str, amount: float | None = None) -> Json:
+        body = {} if amount is None else {"amount": amount}
+        return await self._request("POST", _path("circles", circle_id, "pantry", item_id, "consume"), body)
+
+    async def restock_pantry_item(
+        self, circle_id: str, item_id: str, amount: float | None = None, quantity: float | None = None
+    ) -> Json:
+        body = {"quantity": quantity} if quantity is not None else ({} if amount is None else {"amount": amount})
+        return await self._request("POST", _path("circles", circle_id, "pantry", item_id, "restock"), body)
+
     @staticmethod
     def _items(circle_id: str, list_id: str) -> str:
         return _path("circles", circle_id, "shopping-lists", list_id, "items")

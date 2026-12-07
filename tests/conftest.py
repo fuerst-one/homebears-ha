@@ -86,6 +86,40 @@ def occurrence(occurrence_id: str, task_id: str, name: str, due_on: str = "2026-
     }
 
 
+def pantry_item(
+    item_id: str,
+    name: str,
+    quantity: float | None = None,
+    status: str = "staple",
+    expiry: str | None = None,
+    unit: str | None = None,
+    household_id: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": item_id,
+        "household_id": household_id,
+        "name": name,
+        "quantity": quantity,
+        "unit": unit,
+        "low_threshold": None,
+        "location": None,
+        "best_before": "2026-11-25" if expiry else None,
+        "tracked": quantity is not None,
+        "status": status,
+        "is_low": status in ("low", "out"),
+        "expiry": expiry,
+        "created_at": "2026-11-24T08:00:00.000000Z",
+        "updated_at": "2026-11-24T08:00:00.000000Z",
+    }
+
+
+PANTRY = [
+    pantry_item("p1", "Salt"),
+    pantry_item("p2", "Coffee beans", 0, "out", unit="packs"),
+    pantry_item("p3", "Milk", 2, "ok", expiry="soon", unit="l"),
+]
+
+
 def chore(task_id: str, name: str, on_demand: bool = False) -> dict[str, Any]:
     return {"id": task_id, "household_id": HOUSEHOLD_ID, "name": name, "on_demand": on_demand, "paused": False}
 
@@ -103,7 +137,16 @@ def config_entry() -> MockConfigEntry:
 
 @pytest.fixture
 def mock_api(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
-    """A circle with one household, two lists (one selected) and two chores due today."""
+    """A circle with one household, two lists (one selected), two chores due today and a pantry."""
+    register_api(aioclient_mock)
+    return aioclient_mock
+
+
+SCOPE_ERROR_BODY = {"error": {"code": "insufficient_scope", "message": "Missing scope.", "details": {}}}
+
+
+def register_api(aioclient_mock: AiohttpClientMocker, pantry: list[dict[str, Any]] | None = PANTRY) -> None:
+    """The mocks of `mock_api`; `pantry=None` answers the pantry with a missing scope."""
     aioclient_mock.get(f"{BASE_URL}/circles", json=page([circle()]))
     aioclient_mock.get(f"{CIRCLE_URL}/households", json=page([household()]))
     aioclient_mock.get(
@@ -125,7 +168,10 @@ def mock_api(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
             [chore("t1", "Empty the dishwasher"), chore("t2", "Take out the bins"), chore("t3", "Laundry", True)]
         ),
     )
-    return aioclient_mock
+    if pantry is None:
+        aioclient_mock.get(f"{CIRCLE_URL}/pantry", status=403, json=SCOPE_ERROR_BODY)
+    else:
+        aioclient_mock.get(f"{CIRCLE_URL}/pantry", json={"data": pantry})
 
 
 async def setup_integration(hass: HomeAssistant, entry: MockConfigEntry) -> None:

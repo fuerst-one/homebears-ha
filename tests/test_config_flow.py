@@ -13,6 +13,7 @@ from custom_components.homebears.const import (
     CONF_BASE_URL,
     CONF_CIRCLE_ID,
     CONF_HOUSEHOLDS,
+    CONF_PANTRY,
     CONF_SHOPPING_LISTS,
     DEFAULT_BASE_URL,
     DOMAIN,
@@ -66,6 +67,7 @@ async def test_user_flow_with_one_circle_goes_straight_to_picking(hass: HomeAssi
     assert result["step_id"] == "select"
     assert selector_values(result, CONF_SHOPPING_LISTS) == [LIST_ID, OTHER_LIST_ID]
     assert selector_values(result, CONF_HOUSEHOLDS) == [HOUSEHOLD_ID]
+    assert CONF_PANTRY in form_fields(result)
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [HOUSEHOLD_ID]}
@@ -75,7 +77,8 @@ async def test_user_flow_with_one_circle_goes_straight_to_picking(hass: HomeAssi
     assert result["title"] == "Flat"
     assert result["result"].unique_id == CIRCLE_ID
     assert result["data"] == {CONF_BASE_URL: BASE_URL, CONF_API_KEY: API_KEY, CONF_CIRCLE_ID: CIRCLE_ID}
-    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [HOUSEHOLD_ID]}
+    # The pantry is on by default when the key may read it.
+    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [HOUSEHOLD_ID], CONF_PANTRY: True}
 
 
 async def test_user_flow_asks_for_the_circle_when_there_are_several(
@@ -140,7 +143,7 @@ async def test_picking_nothing_is_an_error(hass: HomeAssistant, mock_api) -> Non
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: []}
+        result["flow_id"], {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
     )
 
     assert result["type"] is FlowResultType.FORM
@@ -154,18 +157,35 @@ async def test_without_households_scope_only_lists_are_offered(
     aioclient_mock.get(f"{BASE_URL}/circles", json=page([circle()]))
     aioclient_mock.get(f"{CIRCLE_URL}/households", status=403, json=SCOPE_ERROR)
     aioclient_mock.get(f"{CIRCLE_URL}/shopping-lists", json=page([{"id": LIST_ID, "name": "Groceries"}]))
+    aioclient_mock.get(f"{CIRCLE_URL}/pantry", status=403, json=SCOPE_ERROR)
 
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
     assert form_fields(result) == {CONF_SHOPPING_LISTS}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID]})
-    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: []}
+    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
+
+
+async def test_a_key_with_only_the_pantry_scope_offers_the_pantry(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.get(f"{BASE_URL}/circles", json=page([circle()]))
+    aioclient_mock.get(f"{CIRCLE_URL}/households", status=403, json=SCOPE_ERROR)
+    aioclient_mock.get(f"{CIRCLE_URL}/shopping-lists", status=403, json=SCOPE_ERROR)
+    aioclient_mock.get(f"{CIRCLE_URL}/pantry", json={"data": []})
+
+    result = await submit_key(hass, (await start(hass))["flow_id"])
+
+    assert form_fields(result) == {CONF_PANTRY}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_PANTRY: True})
+    assert result["options"] == {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: True}
 
 
 async def test_key_without_any_usable_scope_aborts(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     aioclient_mock.get(f"{BASE_URL}/circles", json=page([circle()]))
     aioclient_mock.get(f"{CIRCLE_URL}/households", status=403, json=SCOPE_ERROR)
     aioclient_mock.get(f"{CIRCLE_URL}/shopping-lists", status=403, json=SCOPE_ERROR)
+    aioclient_mock.get(f"{CIRCLE_URL}/pantry", status=403, json=SCOPE_ERROR)
 
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
@@ -179,12 +199,16 @@ async def test_options_flow_changes_the_selection(hass: HomeAssistant, mock_api,
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["step_id"] == "init"
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID], CONF_HOUSEHOLDS: []}
+        result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
     )
     await hass.async_block_till_done()
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert config_entry.options == {CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID], CONF_HOUSEHOLDS: []}
+    assert config_entry.options == {
+        CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID],
+        CONF_HOUSEHOLDS: [],
+        CONF_PANTRY: False,
+    }
     assert hass.states.get("todo.hardware") is not None
 
 

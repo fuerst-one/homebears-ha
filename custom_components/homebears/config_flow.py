@@ -5,6 +5,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
 
 import voluptuous as vol
@@ -13,6 +14,7 @@ from homeassistant.const import CONF_API_KEY
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -28,6 +30,7 @@ from .const import (
     CONF_BASE_URL,
     CONF_CIRCLE_ID,
     CONF_HOUSEHOLDS,
+    CONF_PANTRY,
     CONF_SHOPPING_LISTS,
     DEFAULT_BASE_URL,
     DOMAIN,
@@ -43,6 +46,15 @@ KEY_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
 type Choices = list[SelectOptionDict] | None
 
 
+@dataclass(frozen=True, slots=True)
+class Offer:
+    """What the key may show: lists and households as choices (None: not readable), and whether the pantry is."""
+
+    lists: Choices
+    households: Choices
+    pantry: bool
+
+
 class HomebearsConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
@@ -50,8 +62,7 @@ class HomebearsConfigFlow(ConfigFlow, domain=DOMAIN):
         self._client: HomebearsClient | None = None
         self._data: dict[str, Any] = {}
         self._circles: dict[str, str] = {}
-        self._lists: Choices = None
-        self._households: Choices = None
+        self._offer = Offer(None, None, False)
 
     @staticmethod
     @callback
@@ -113,11 +124,11 @@ class HomebearsConfigFlow(ConfigFlow, domain=DOMAIN):
         self._data[CONF_CIRCLE_ID] = circle_id
         assert self._client is not None
         try:
-            self._lists, self._households = await _fetch_choices(self._client, circle_id)
+            self._offer = await _fetch_choices(self._client, circle_id)
         except HomebearsError:
             _LOGGER.exception("Could not list the shopping lists and households of circle %s", circle_id)
             return self.async_abort(reason="cannot_connect")
-        if self._lists is None and self._households is None:
+        if self._offer.lists is None and self._offer.households is None and not self._offer.pantry:
             return self.async_abort(reason="missing_scopes")
         return await self.async_step_select()
 
@@ -130,9 +141,7 @@ class HomebearsConfigFlow(ConfigFlow, domain=DOMAIN):
                     title=self._circles[self._data[CONF_CIRCLE_ID]], data=self._data, options=options
                 )
             errors["base"] = "nothing_selected"
-        return self.async_show_form(
-            step_id="select", data_schema=_selection_schema(self._lists, self._households), errors=errors
-        )
+        return self.async_show_form(step_id="select", data_schema=_selection_schema(self._offer), errors=errors)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
@@ -174,7 +183,7 @@ class HomebearsOptionsFlow(OptionsFlowWithReload):
             async_get_clientsession(self.hass), entry.data[CONF_BASE_URL], entry.data[CONF_API_KEY]
         )
         try:
-            lists, households = await _fetch_choices(client, entry.data[CONF_CIRCLE_ID])
+            offer = await _fetch_choices(client, entry.data[CONF_CIRCLE_ID])
         except HomebearsAuthError:
             return self.async_abort(reason="invalid_auth")
         except HomebearsError:
@@ -182,7 +191,7 @@ class HomebearsOptionsFlow(OptionsFlowWithReload):
         return self.async_show_form(
             step_id="init",
             data_schema=self.add_suggested_values_to_schema(
-                _selection_schema(lists, households), _still_offered(user_input or entry.options, lists, households)
+                _selection_schema(offer), _still_offered(user_input or entry.options, offer)
             ),
             errors=errors,
         )
@@ -200,8 +209,8 @@ async def _fetch_circles(client: HomebearsClient) -> tuple[list[dict[str, Any]],
         return [], {"base": "unknown"}
 
 
-async def _fetch_choices(client: HomebearsClient, circle_id: str) -> tuple[Choices, Choices]:
-    """Shopping lists and households of the circle as choices; None for what the key may not read."""
+async def _fetch_choices(client: HomebearsClient, circle_id: str) -> Offer:
+    """Shopping lists and households of the circle as choices (None for what the key may not read), and the pantry."""
 
     async def choices(fetch) -> Choices:
         try:
@@ -210,30 +219,49 @@ async def _fetch_choices(client: HomebearsClient, circle_id: str) -> tuple[Choic
             return None
         return [SelectOptionDict(value=row["id"], label=row["name"]) for row in rows] or None
 
-    return await choices(client.get_shopping_lists), await choices(client.get_households)
+    async def pantry_readable() -> bool:
+        try:
+            await client.get_pantry(circle_id)
+        except HomebearsScopeError:
+            return False
+        return True
+
+    return Offer(
+        await choices(client.get_shopping_lists), await choices(client.get_households), await pantry_readable()
+    )
 
 
-def _selection_schema(lists: Choices, households: Choices) -> vol.Schema:
+def _selection_schema(offer: Offer) -> vol.Schema:
     fields: dict[Any, Any] = {}
-    for key, options in ((CONF_SHOPPING_LISTS, lists), (CONF_HOUSEHOLDS, households)):
+    for key, options in ((CONF_SHOPPING_LISTS, offer.lists), (CONF_HOUSEHOLDS, offer.households)):
         if options:
             fields[vol.Optional(key, default=[])] = SelectSelector(
                 SelectSelectorConfig(options=options, multiple=True, mode=SelectSelectorMode.LIST)
             )
+    if offer.pantry:
+        fields[vol.Optional(CONF_PANTRY, default=True)] = BooleanSelector()
     return vol.Schema(fields)
 
 
-def _selection(user_input: dict[str, Any]) -> dict[str, list[str]]:
-    return {key: list(user_input.get(key, [])) for key in (CONF_SHOPPING_LISTS, CONF_HOUSEHOLDS)}
+def _selection(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **{key: list(user_input.get(key, [])) for key in (CONF_SHOPPING_LISTS, CONF_HOUSEHOLDS)},
+        CONF_PANTRY: bool(user_input.get(CONF_PANTRY, False)),
+    }
 
 
-def _still_offered(selection: Mapping[str, Any], lists: Choices, households: Choices) -> dict[str, list[str]]:
+def _still_offered(selection: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
     """The selection without lists and households deleted since; the selector would refuse them on submit."""
     offered = {
-        CONF_SHOPPING_LISTS: {option["value"] for option in lists or []},
-        CONF_HOUSEHOLDS: {option["value"] for option in households or []},
+        CONF_SHOPPING_LISTS: {option["value"] for option in offer.lists or []},
+        CONF_HOUSEHOLDS: {option["value"] for option in offer.households or []},
     }
-    return {key: [i for i in selection.get(key, []) if i in values] for key, values in offered.items() if values}
+    kept: dict[str, Any] = {
+        key: [i for i in selection.get(key, []) if i in values] for key, values in offered.items() if values
+    }
+    if offer.pantry:
+        kept[CONF_PANTRY] = bool(selection.get(CONF_PANTRY, False))
+    return kept
 
 
 def _keeps_the_key_private(url: URL) -> bool:

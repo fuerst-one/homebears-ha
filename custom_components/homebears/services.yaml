@@ -37,3 +37,99 @@ complete_chore:
     credited_user_id:
       selector:
         text:
+
+add_pantry_item:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    item:
+      required: true
+      example: Milk
+      selector:
+        text:
+    quantity:
+      example: 2
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    unit:
+      example: l
+      selector:
+        text:
+    low_threshold:
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    location:
+      selector:
+        select:
+          options:
+            - pantry
+            - fridge
+            - freezer
+            - spices
+            - drinks
+            - household
+            - other
+    best_before:
+      selector:
+        date:
+
+consume_pantry_item:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    item:
+      required: true
+      example: Coffee beans
+      selector:
+        text:
+    amount:
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+
+restock_pantry_item:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    item:
+      required: true
+      example: Coffee beans
+      selector:
+        text:
+    amount:
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box
+    quantity:
+      selector:
+        number:
+          min: 0
+          max: 1000000
+          step: any
+          mode: box

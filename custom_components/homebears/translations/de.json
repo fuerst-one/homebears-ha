@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Homebears verbinden",
-        "description": "Erstelle in der Homebears-App unter Einstellungen → API-Schlüssel einen persönlichen Schlüssel. Gib ihm `shopping:write` für die Einkaufslisten, `cleaning:write` für Aufgaben und `households:read`, damit die Einrichtung deine Haushalte auflisten kann.",
+        "description": "Erstelle in der Homebears-App unter Einstellungen → API-Schlüssel einen persönlichen Schlüssel. Gib ihm `shopping:write` für die Einkaufslisten, `cleaning:write` für Aufgaben und `households:read`, damit die Einrichtung deine Haushalte auflisten kann. Für den Vorrat zusätzlich `pantry:write`.",
         "data": {
           "base_url": "API-Adresse",
           "api_key": "API-Schlüssel"
@@ -22,10 +22,11 @@
       },
       "select": {
         "title": "Auswählen, was angezeigt wird",
-        "description": "Jede Einkaufsliste wird zu einer To-do-Liste und einem Sensor für offene Artikel; jeder Haushalt bekommt einen Sensor mit den heute offenen Aufgaben.",
+        "description": "Jede Einkaufsliste wird eine To-do-Liste und ein Sensor für offene Einträge; jeder Haushalt bekommt einen Sensor mit den heute offenen Aufgaben; der Vorrat bekommt Sensoren für Knappes, Ablaufendes und alles darin.",
         "data": {
           "shopping_lists": "Einkaufslisten",
-          "households": "Haushalte"
+          "households": "Haushalte",
+          "pantry": "Vorrat"
         }
       },
       "reauth_confirm": {
@@ -40,7 +41,7 @@
       "cannot_connect": "Homebears ist nicht erreichbar. Prüfe die API-Adresse und deine Verbindung.",
       "invalid_auth": "Homebears hat diesen API-Schlüssel nicht angenommen.",
       "invalid_key_format": "Ein Homebears-API-Schlüssel beginnt mit hb_.",
-      "nothing_selected": "Wähle mindestens eine Einkaufsliste oder einen Haushalt.",
+      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt oder den Vorrat.",
       "wrong_circle": "Dieser Schlüssel erreicht den Kreis dieses Eintrags nicht.",
       "unknown": "Unerwarteter Fehler, siehe Protokoll.",
       "invalid_url": "Gib eine http://- oder https://-Adresse ein.",
@@ -49,7 +50,7 @@
     "abort": {
       "already_configured": "Dieser Kreis ist bereits eingerichtet.",
       "no_circles": "Dieser Schlüssel erreicht keinen Kreis.",
-      "missing_scopes": "Dieser Schlüssel findet in diesem Kreis keine Einkaufsliste und keinen Haushalt: Entweder gibt es noch keine, oder ihm fehlen die Bereiche shopping, cleaning und households:read.",
+      "missing_scopes": "Dieser Schlüssel findet in diesem Kreis keine Einkaufsliste, keinen Haushalt und keinen Vorrat: Entweder gibt es noch keine, oder ihm fehlen die Bereiche shopping, cleaning, pantry und households:read.",
       "reauth_successful": "Der neue API-Schlüssel funktioniert.",
       "cannot_connect": "Homebears ist nicht erreichbar. Prüfe die API-Adresse und deine Verbindung."
     }
@@ -60,12 +61,13 @@
         "title": "Auswählen, was angezeigt wird",
         "data": {
           "shopping_lists": "Einkaufslisten",
-          "households": "Haushalte"
+          "households": "Haushalte",
+          "pantry": "Vorrat"
         }
       }
     },
     "error": {
-      "nothing_selected": "Wähle mindestens eine Einkaufsliste oder einen Haushalt."
+      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt oder den Vorrat."
     },
     "abort": {
       "cannot_connect": "Homebears ist nicht erreichbar. Prüfe die API-Adresse und deine Verbindung.",
@@ -81,6 +83,27 @@
       "chores_open_today": {
         "name": "Heute offene Aufgaben",
         "unit_of_measurement": "Aufgaben"
+      },
+      "pantry_low_stock": {
+        "name": "Knapp",
+        "unit_of_measurement": "Einträge"
+      },
+      "pantry_expiring": {
+        "name": "Läuft ab",
+        "unit_of_measurement": "Einträge"
+      },
+      "pantry_items": {
+        "name": "Einträge",
+        "unit_of_measurement": "Einträge"
+      },
+      "household_pantry_low_stock": {
+        "name": "Vorrat knapp"
+      },
+      "household_pantry_expiring": {
+        "name": "Vorrat läuft ab"
+      },
+      "household_pantry_items": {
+        "name": "Vorrat"
       }
     }
   },
@@ -111,6 +134,18 @@
     },
     "item_not_found": {
       "message": "{item} steht nicht (mehr) auf der Liste."
+    },
+    "not_a_homebears_pantry": {
+      "message": "{entity_id} ist kein Homebears-Vorratssensor."
+    },
+    "pantry_required": {
+      "message": "Es sind mehrere (oder keine) Vorräte eingerichtet; wähle einen Sensor des Vorrats."
+    },
+    "pantry_item_not_found": {
+      "message": "Kein Vorratseintrag heißt \"{item}\" oder hat diese ID."
+    },
+    "pantry_item_ambiguous": {
+      "message": "Mehrere Haushalte haben \"{item}\", geteilt ist es nicht: wähle den Vorratssensor des Haushalts."
     }
   },
   "services": {
@@ -155,6 +190,80 @@
         "credited_user_id": {
           "name": "Gutschreiben an",
           "description": "Benutzer-ID des Mitglieds, das die Punkte bekommt. Standard: der Besitzer des API-Schlüssels."
+        }
+      }
+    },
+    "add_pantry_item": {
+      "name": "Vorratseintrag hinzufügen",
+      "description": "Fügt dem Homebears-Vorrat etwas hinzu oder setzt den Bestand des Eintrags, den es unter einer anderen Schreibweise schon gibt.",
+      "fields": {
+        "entity_id": {
+          "name": "Vorrat",
+          "description": "Ein Sensor des Vorrats. Optional, wenn nur ein Vorrat eingerichtet ist."
+        },
+        "item": {
+          "name": "Eintrag",
+          "description": "Zum Beispiel Milch."
+        },
+        "quantity": {
+          "name": "Menge",
+          "description": "Wie viel da ist; leer lassen für etwas, das immer da ist."
+        },
+        "unit": {
+          "name": "Einheit",
+          "description": "g, l, Packungen …"
+        },
+        "low_threshold": {
+          "name": "Knapp ab",
+          "description": "Bei dieser Menge oder weniger gilt es als knapp."
+        },
+        "location": {
+          "name": "Aufbewahrt in",
+          "description": "Wo es aufbewahrt wird."
+        },
+        "best_before": {
+          "name": "Mindestens haltbar bis",
+          "description": "Das Mindesthaltbarkeitsdatum."
+        }
+      }
+    },
+    "consume_pantry_item": {
+      "name": "Vorratseintrag verbrauchen",
+      "description": "Verbraucht etwas von einem Vorratseintrag mit Menge, nie unter null.",
+      "fields": {
+        "entity_id": {
+          "name": "Vorrat",
+          "description": "Ein Sensor des Vorrats. Optional, wenn nur ein Vorrat eingerichtet ist."
+        },
+        "item": {
+          "name": "Eintrag",
+          "description": "Name oder ID des Eintrags."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Wie viel verbraucht wurde, in der Einheit des Eintrags. Standard 1."
+        }
+      }
+    },
+    "restock_pantry_item": {
+      "name": "Vorratseintrag auffüllen",
+      "description": "Erhöht den Bestand eines Vorratseintrags oder setzt ihn. Ein Eintrag ohne Menge wird ab jetzt mit Menge geführt.",
+      "fields": {
+        "entity_id": {
+          "name": "Vorrat",
+          "description": "Ein Sensor des Vorrats. Optional, wenn nur ein Vorrat eingerichtet ist."
+        },
+        "item": {
+          "name": "Eintrag",
+          "description": "Name oder ID des Eintrags."
+        },
+        "amount": {
+          "name": "Menge",
+          "description": "Wie viel dazukam. Standard 1."
+        },
+        "quantity": {
+          "name": "Neue Menge",
+          "description": "Setzt den Bestand, statt ihn zu erhöhen."
         }
       }
     }

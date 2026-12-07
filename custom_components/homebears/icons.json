@@ -6,6 +6,24 @@
       },
       "chores_open_today": {
         "default": "mdi:broom"
+      },
+      "pantry_low_stock": {
+        "default": "mdi:basket-off-outline"
+      },
+      "pantry_expiring": {
+        "default": "mdi:calendar-alert"
+      },
+      "pantry_items": {
+        "default": "mdi:basket-outline"
+      },
+      "household_pantry_low_stock": {
+        "default": "mdi:basket-off-outline"
+      },
+      "household_pantry_expiring": {
+        "default": "mdi:calendar-alert"
+      },
+      "household_pantry_items": {
+        "default": "mdi:basket-outline"
       }
     },
     "todo": {
@@ -20,6 +38,15 @@
     },
     "complete_chore": {
       "service": "mdi:check-circle-outline"
+    },
+    "add_pantry_item": {
+      "service": "mdi:basket-plus"
+    },
+    "consume_pantry_item": {
+      "service": "mdi:basket-minus"
+    },
+    "restock_pantry_item": {
+      "service": "mdi:basket-fill"
     }
   }
 }

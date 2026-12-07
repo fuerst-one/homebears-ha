@@ -3,13 +3,15 @@
 [![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz)
 [![Validate](https://github.com/fuerst-one/homebears-ha/actions/workflows/validate.yml/badge.svg)](https://github.com/fuerst-one/homebears-ha/actions/workflows/validate.yml)
 
-Brings your [Homebears](https://homebears.app) shopping lists and chores into Home Assistant:
+Brings your [Homebears](https://homebears.app) shopping lists, chores and pantry into Home Assistant:
 
 - every shopping list you pick becomes a **to-do list** (add, tick off, rename, remove items; works with the
   to-do card, Assist and automations) and an **open items** sensor,
 - every household you pick gets a **chores open today** sensor,
-- two actions, `homebears.add_shopping_item` and `homebears.complete_chore`, for buttons, voice and automations
-  (tick off the laundry when the washer finishes, the vacuuming when the robot docks).
+- the pantry gets **low stock**, **expiring** and **items** sensors, and an event when something runs low,
+- actions for buttons, voice and automations: `homebears.add_shopping_item`, `homebears.complete_chore` (tick off the
+  laundry when the washer finishes, the vacuuming when the robot docks) and `homebears.add_pantry_item`,
+  `homebears.consume_pantry_item`, `homebears.restock_pantry_item` (one coffee pod less per brew).
 
 You never have to look up an id: setup lists your circles, lists and households from the API.
 
@@ -42,8 +44,11 @@ Copy `custom_components/homebears` into your Home Assistant `config/custom_compo
    | Chores sensor and `complete_chore`                       | `cleaning:write`  |
    | Chores sensor only                                       | `cleaning:read`   |
    | Listing your households during setup                     | `households:read` |
+   | Pantry sensors, low-stock event and the pantry actions   | `pantry:write`    |
+   | Pantry sensors only                                      | `pantry:read`     |
 
-   Everything: **`shopping:write`, `cleaning:write`, `households:read`** (a write scope includes its read scope).
+   Everything: **`shopping:write`, `cleaning:write`, `pantry:write`, `households:read`** (a write scope includes its
+   read scope).
    The key (`hb_…`) is shown only once.
 
 2. **Settings → Devices & services → Add integration → Homebears.** Paste the key (leave the API address as is
@@ -54,13 +59,24 @@ If the key is revoked or expires, Home Assistant shows a **re-authenticate** pro
 
 ## Entities
 
-Each shopping list and each household is a device.
+Each shopping list, each household and the circle's pantry is a device. The pantry is on by default when the key may
+read it; existing entries switch it on under **Configure**. In Homebears every household keeps its own pantry, and items
+without a household are shared by the whole circle: the circle's pantry sensors count every item, each selected
+household's pantry sensors its own and the shared ones.
 
 | Entity                                | State                         | Attributes                                                                      |
 | ------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------- |
 | `todo.<list>`                         | Open items                    | Items: name as summary, quantity as description, ticked items as completed      |
 | `sensor.<list>_open_items`            | Open items                    | `name`, `checked_count`, `updated_at`                                           |
 | `sensor.<household>_chores_open_today` | Chores due today, not done or skipped | `chores` (`occurrence_id`, `chore_id`, `name`, `assignee`), `names` (comma-separated) |
+| `sensor.<circle>_pantry_low_stock` | Items low or out | `items` (`id`, `name`, `quantity`, `unit`, `status`, `location`, `best_before`), `names` |
+| `sensor.<circle>_pantry_expiring` | Items expiring within 3 days or expired | `items` (as above, plus `expiry`: `soon` or `expired`), `names` |
+| `sensor.<circle>_pantry_items` | Everything in the pantry | `items` |
+| `sensor.<household>_pantry_low_stock`, `_pantry_expiring`, `_pantry_items` | As above, for the household's own and the shared items | as above |
+
+When an item becomes low or runs out, the integration fires **`homebears_pantry_low_stock`** with `circle_id`,
+`item_id`, `name`, `status` (`low` or `out`), `quantity`, `unit` and `household_id` (null for a shared item); once per item until it is restocked, and not for
+what was already low when Home Assistant started.
 
 "Today" is the household's own date (its timezone in Homebears), not Home Assistant's.
 
@@ -125,10 +141,44 @@ automation:
           chore: Hang up the laundry
 ```
 
+### Pantry actions
+
+`homebears.add_pantry_item` (`item`, optional `quantity`, `unit`, `low_threshold`, `location`, `best_before`) adds a
+grocery, or sets that stock on the one the pantry already has under any spelling. `homebears.consume_pantry_item`
+(`item`, `amount` default 1) and `homebears.restock_pantry_item` (`item`, `amount` default 1 or `quantity` to set it)
+find the item by name (ignoring case) or id. `entity_id` is any of the pantry's sensors, optional when only one pantry
+is set up: a household's pantry sensor adds to that household's pantry and finds its own item before a shared one,
+the circle's adds a shared item and finds the shared one (else the one household's that has it; when several households
+have it and none is shared, pick the household's sensor). Items without an amount are staples that are always at home; restocking one starts tracking it.
+
+```yaml
+automation:
+  # One pod less per espresso.
+  - alias: "Homebears: coffee brewed"
+    triggers:
+      - trigger: state
+        entity_id: sensor.coffee_machine_status
+        to: brewing
+    actions:
+      - action: homebears.consume_pantry_item
+        data:
+          item: Coffee pods
+
+  # Tell the phones when something runs low.
+  - alias: "Homebears: pantry running low"
+    triggers:
+      - trigger: event
+        event_type: homebears_pantry_low_stock
+    actions:
+      - action: notify.family
+        data:
+          message: "{{ trigger.event.data.name }} is {{ 'out' if trigger.event.data.status == 'out' else 'running low' }}."
+```
+
 ## How it talks to Homebears
 
 - **Polling**, once a minute (Homebears has no push for integrations yet). One poll costs one request for the lists,
-  one per selected list, one for the households and one per selected household, well inside the API limit of 120
+  one per selected list, one for the households, one per selected household and one for the pantry, well inside the API limit of 120
   requests a minute per key. After every change Home Assistant makes, it polls again right away.
 - If the key loses a scope or a list is deleted in the app, only the affected entities become unavailable; the rest
   keeps working. Lists and households you untick under **Configure** are removed with their devices.

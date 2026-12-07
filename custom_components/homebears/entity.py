@@ -1,4 +1,4 @@
-"""Base entities: one device per shopping list and per household."""
+"""Base entities: one device per shopping list, per household and for the circle's pantry."""
 
 from __future__ import annotations
 
@@ -65,3 +65,31 @@ class HouseholdEntity(HomebearsEntity):
     @property
     def available(self) -> bool:
         return super().available and self.household_id in self.coordinator.data.households
+
+
+class PantryEntity(HomebearsEntity):
+    """The circle's pantry, one device per config entry; unique ids start with `{circle_id}_pantry_`."""
+
+    def __init__(self, coordinator: HomebearsCoordinator, key: str) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{pantry_device_id(coordinator.circle_id)}_{key}"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, pantry_device_id(coordinator.circle_id))},
+            name=f"{coordinator.config_entry.title} pantry",
+            manufacturer="Homebears",
+            model="Pantry",
+            entry_type=DeviceEntryType.SERVICE,
+            configuration_url=self._app_link("/shopping/pantry"),
+        )
+
+    @property
+    def pantry(self) -> list:
+        return self.coordinator.data.pantry or []
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.pantry is not None
+
+
+def pantry_device_id(circle_id: str) -> str:
+    return f"{circle_id}_pantry"

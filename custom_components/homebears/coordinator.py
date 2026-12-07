@@ -1,4 +1,4 @@
-"""Polls the selected shopping lists and households of one circle."""
+"""Polls the selected shopping lists and households of one circle, and its pantry."""
 
 from __future__ import annotations
 
@@ -16,7 +16,15 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import HomebearsApiError, HomebearsAuthError, HomebearsClient, HomebearsError, Json
-from .const import CONF_CIRCLE_ID, CONF_HOUSEHOLDS, CONF_SHOPPING_LISTS, DOMAIN, UPDATE_INTERVAL
+from .const import (
+    CONF_CIRCLE_ID,
+    CONF_HOUSEHOLDS,
+    CONF_PANTRY,
+    CONF_SHOPPING_LISTS,
+    DOMAIN,
+    EVENT_PANTRY_LOW_STOCK,
+    UPDATE_INTERVAL,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -52,6 +60,22 @@ class Household:
 class HomebearsData:
     shopping_lists: dict[str, ShoppingList]
     households: dict[str, Household]
+    # None: the pantry is not selected, or the key may not read it.
+    pantry: list[Json] | None = None
+
+    def pantry_at(self, household_id: str | None = None) -> list[Json]:
+        """Every pantry's items, or what one household has at home: its own and the circle's shared ones."""
+        return [
+            item
+            for item in self.pantry or []
+            if household_id is None or item.get("household_id") in (None, household_id)
+        ]
+
+    def pantry_low(self, household_id: str | None = None) -> list[Json]:
+        return [item for item in self.pantry_at(household_id) if item.get("is_low")]
+
+    def pantry_expiring(self, household_id: str | None = None) -> list[Json]:
+        return [item for item in self.pantry_at(household_id) if item.get("expiry")]
 
 
 class HomebearsCoordinator(DataUpdateCoordinator[HomebearsData]):
@@ -74,19 +98,55 @@ class HomebearsCoordinator(DataUpdateCoordinator[HomebearsData]):
         )
         self.client = client
         self.circle_id: str = entry.data[CONF_CIRCLE_ID]
+        self._low_ids: set[str] | None = None
 
     async def _async_update_data(self) -> HomebearsData:
         options = self.config_entry.options
         try:
-            shopping_lists, households = await asyncio.gather(
+            shopping_lists, households, pantry = await asyncio.gather(
                 self._fetch_shopping_lists(options.get(CONF_SHOPPING_LISTS, [])),
                 self._fetch_households(options.get(CONF_HOUSEHOLDS, [])),
+                self._fetch_pantry(options.get(CONF_PANTRY, False)),
             )
         except HomebearsAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except HomebearsError as err:
             raise UpdateFailed(str(err)) from err
-        return HomebearsData(shopping_lists, households)
+        data = HomebearsData(shopping_lists, households, pantry)
+        self._announce_low_stock(data)
+        return data
+
+    async def _fetch_pantry(self, selected: bool) -> list[Json] | None:
+        if not selected:
+            return None
+        items = await self._readable(self.client.get_pantry(self.circle_id))
+        if items is None:
+            _LOGGER.warning(
+                "The API key may no longer read the pantry of circle %s (needs pantry:read)", self.circle_id
+            )
+        return items
+
+    def _announce_low_stock(self, data: HomebearsData) -> None:
+        """Fires an event per item that became low since the last poll; the first poll only learns the state."""
+        if data.pantry is None:
+            return
+        low = {item["id"]: item for item in data.pantry_low()}
+        if self._low_ids is not None:
+            for item_id in low.keys() - self._low_ids:
+                item = low[item_id]
+                self.hass.bus.async_fire(
+                    EVENT_PANTRY_LOW_STOCK,
+                    {
+                        "circle_id": self.circle_id,
+                        "item_id": item_id,
+                        "name": item.get("name"),
+                        "status": item.get("status"),
+                        "quantity": item.get("quantity"),
+                        "unit": item.get("unit"),
+                        "household_id": item.get("household_id"),
+                    },
+                )
+        self._low_ids = set(low)
 
     async def _fetch_shopping_lists(self, selected: list[str]) -> dict[str, ShoppingList]:
         rows = await self._selected_rows(self.client.get_shopping_lists, selected, "shopping lists")
