@@ -22,7 +22,7 @@
       },
       "select": {
         "title": "Auswählen, was angezeigt wird",
-        "description": "Jede Einkaufsliste wird eine To-do-Liste und ein Sensor für offene Einträge; jeder Haushalt bekommt einen Sensor mit den heute offenen Aufgaben; der Vorrat bekommt Sensoren für Knappes, Ablaufendes und alles darin.",
+        "description": "Jede Einkaufsliste wird eine To-do-Liste und ein Sensor für offene Einträge; jeder Haushalt bekommt Sensoren für die heute, diese Woche und überfällig offenen Aufgaben; der Kreis bekommt einen Mitglieder-Sensor; der Vorrat bekommt Sensoren für Knappes, Ablaufendes und alles darin.",
         "data": {
           "shopping_lists": "Einkaufslisten",
           "households": "Haushalte",
@@ -83,6 +83,18 @@
       "chores_open_today": {
         "name": "Heute offene Aufgaben",
         "unit_of_measurement": "Aufgaben"
+      },
+      "chores_this_week": {
+        "name": "Aufgaben diese Woche",
+        "unit_of_measurement": "Aufgaben"
+      },
+      "chores_overdue": {
+        "name": "Überfällige Aufgaben",
+        "unit_of_measurement": "Aufgaben"
+      },
+      "members": {
+        "name": "Mitglieder",
+        "unit_of_measurement": "Mitglieder"
       },
       "pantry_low_stock": {
         "name": "Knapp",
@@ -173,11 +185,11 @@
     },
     "complete_chore": {
       "name": "Aufgabe erledigen",
-      "description": "Hakt eine Aufgabe ab. Bei einer geplanten Aufgabe wird das heute offene Vorkommen erledigt; eine Aufgabe nach Bedarf wird jetzt als erledigt eingetragen.",
+      "description": "Hakt eine Aufgabe ab. Eine geplante Aufgabe, per Name angegeben, erledigt das heute offene Vorkommen (für einen anderen Tag die Vorkommen-ID angeben); eine Aufgabe nach Bedarf wird jetzt als erledigt eingetragen. Antwortet mit dem abgehakten Vorkommen.",
       "fields": {
         "entity_id": {
           "name": "Haushalt",
-          "description": "Der Sensor „Heute offene Aufgaben“ des Haushalts. Optional, wenn nur ein Haushalt eingerichtet ist."
+          "description": "Einer der Aufgaben-Sensoren des Haushalts. Optional, wenn nur ein Haushalt eingerichtet ist."
         },
         "chore": {
           "name": "Aufgabe",

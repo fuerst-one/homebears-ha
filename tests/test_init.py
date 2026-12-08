@@ -11,11 +11,13 @@ from custom_components.homebears.const import CONF_HOUSEHOLDS, CONF_SHOPPING_LIS
 
 from .conftest import (
     BASE_URL,
+    CIRCLE_ID,
     CIRCLE_URL,
     HOUSEHOLD_ID,
     HOUSEHOLD_URL,
     LIST_ID,
     LIST_URL,
+    MEMBERS,
     household,
     occurrence,
     page,
@@ -88,6 +90,7 @@ def mock_api_without_the_list() -> list[tuple[str, dict]]:
         (f"{CIRCLE_URL}/shopping-lists", page([shopping_list("l2", "Hardware")])),
         (f"{LIST_URL}/items", page([])),
         (f"{CIRCLE_URL}/households", page([household()])),
+        (f"{CIRCLE_URL}/members", page(MEMBERS)),
         (
             f"{HOUSEHOLD_URL}/occurrences",
             page([occurrence("o1", "t1", "Empty the dishwasher"), occurrence("o2", "t2", "Take out the bins")]),
@@ -128,3 +131,19 @@ async def test_deselected_lists_lose_their_device(
 
     assert device_registry.async_get_device_by_identifier((DOMAIN, LIST_ID), config_entry.entry_id) is None
     assert device_registry.async_get_device_by_identifier((DOMAIN, HOUSEHOLD_ID), config_entry.entry_id) is not None
+
+
+async def test_the_circle_device_lasts_while_a_household_is_selected(
+    hass: HomeAssistant, mock_api, config_entry: MockConfigEntry, device_registry: dr.DeviceRegistry
+) -> None:
+    await setup_integration(hass, config_entry)
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+    assert device_registry.async_get_device_by_identifier((DOMAIN, CIRCLE_ID), config_entry.entry_id) is not None
+
+    hass.config_entries.async_update_entry(config_entry, options={CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: []})
+    await hass.config_entries.async_reload(config_entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert device_registry.async_get_device_by_identifier((DOMAIN, CIRCLE_ID), config_entry.entry_id) is None
+    assert hass.states.get("sensor.flat_members") is None

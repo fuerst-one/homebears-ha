@@ -7,6 +7,15 @@
       "chores_open_today": {
         "default": "mdi:broom"
       },
+      "chores_this_week": {
+        "default": "mdi:broom"
+      },
+      "chores_overdue": {
+        "default": "mdi:broom"
+      },
+      "members": {
+        "default": "mdi:account-group"
+      },
       "pantry_low_stock": {
         "default": "mdi:basket-off-outline"
       },

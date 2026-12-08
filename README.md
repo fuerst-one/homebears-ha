@@ -7,7 +7,8 @@ Brings your [Homebears](https://homebears.app) shopping lists, chores and pantry
 
 - every shopping list you pick becomes a **to-do list** (add, tick off, rename, remove items; works with the
   to-do card, Assist and automations) and an **open items** sensor,
-- every household you pick gets a **chores open today** sensor,
+- every household you pick gets **chores open today**, **chores this week** and **chores overdue** sensors, and the
+  circle a **members** sensor (who can be credited with a chore),
 - the pantry gets **low stock**, **expiring** and **items** sensors, and an event when something runs low,
 - actions for buttons, voice and automations: `homebears.add_shopping_item`, `homebears.complete_chore` (tick off the
   laundry when the washer finishes, the vacuuming when the robot docks) and `homebears.add_pantry_item`,
@@ -68,7 +69,10 @@ household's pantry sensors its own and the shared ones.
 | ------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------- |
 | `todo.<list>`                         | Open items                    | Items: name as summary, quantity as description, ticked items as completed      |
 | `sensor.<list>_open_items`            | Open items                    | `name`, `checked_count`, `updated_at`                                           |
-| `sensor.<household>_chores_open_today` | Chores due today, not done or skipped | `chores` (`occurrence_id`, `chore_id`, `name`, `assignee`), `names` (comma-separated) |
+| `sensor.<household>_chores_open_today` | Chores due today, not done or skipped | `chores` (`occurrence_id`, `chore_id`, `name`, `icon`, `area`, `due_on`, `assignee`, `assignee_id`, `pool`), `names` (comma-separated) |
+| `sensor.<household>_chores_this_week` | Open chores due this week (Monday to Sunday), including days already past | as above, by due date |
+| `sensor.<household>_chores_overdue` | Open chores from before this week, up to 30 days back | as above, by due date |
+| `sensor.<circle>_members` | Members of the circle | `members` (`id`, `name`); `id` is what `credited_user_id` takes |
 | `sensor.<circle>_pantry_low_stock` | Items low or out | `items` (`id`, `name`, `quantity`, `unit`, `status`, `location`, `best_before`), `names` |
 | `sensor.<circle>_pantry_expiring` | Items expiring within 3 days or expired | `items` (as above, plus `expiry`: `soon` or `expired`), `names` |
 | `sensor.<circle>_pantry_items` | Everything in the pantry | `items` |
@@ -78,7 +82,7 @@ When an item becomes low or runs out, the integration fires **`homebears_pantry_
 `item_id`, `name`, `status` (`low` or `out`), `quantity`, `unit` and `household_id` (null for a shared item); once per item until it is restocked, and not for
 what was already low when Home Assistant started.
 
-"Today" is the household's own date (its timezone in Homebears), not Home Assistant's.
+"Today" and "this week" are the household's own (its timezone in Homebears), not Home Assistant's. A chore's `pool` lists the members who may be credited with it (empty: anyone in the circle).
 
 ## Actions
 
@@ -106,13 +110,30 @@ what was already low when Home Assistant started.
 
 | Field              | Required                  | Description                                                                                          |
 | ------------------ | ------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `entity_id`        | if several households     | The household's `sensor.<household>_chores_open_today`                                               |
+| `entity_id`        | if several households     | One of the household's chores sensors, e.g. `sensor.<household>_chores_open_today`                   |
 | `chore`            | this or `occurrence_id`   | The chore's name (any case) or id                                                                    |
 | `occurrence_id`    | this or `chore`           | One occurrence, e.g. from the sensor's `chores` attribute                                            |
 | `credited_user_id` | no                        | The member who gets the points (default: the key's owner)                                            |
 
-A **scheduled** chore completes today's open occurrence and fails with a clear message if there is none (already
-done, skipped or not due today). An **on-demand** chore (no schedule) is logged as done now.
+By `chore`, a **scheduled** chore completes today's open occurrence and fails with a clear message if there is none
+(already done, skipped or not due today); to tick off an overdue or later one, pass its `occurrence_id` from the
+this-week or overdue sensor. An **on-demand** chore (no schedule) is logged as done now.
+
+The action answers `{"completed": true, "occurrence_id": …}` (`null` for an on-demand chore). In a script with
+`continue_on_error: true`, a `response_variable` that stays undefined tells you it failed:
+
+```yaml
+- action: homebears.complete_chore
+  data:
+    occurrence_id: "{{ occurrence_id }}"
+  response_variable: done
+  continue_on_error: true
+- if: "{{ done is not defined }}"
+  then:
+    - action: notify.notify
+      data:
+        message: Homebears did not tick it off.
+```
 
 ```yaml
 # Tick off today's vacuuming when the robot docks.
@@ -178,7 +199,7 @@ automation:
 ## How it talks to Homebears
 
 - **Polling**, once a minute (Homebears has no push for integrations yet). One poll costs one request for the lists,
-  one per selected list, one for the households, one per selected household and one for the pantry, well inside the API limit of 120
+  one per selected list, one for the households, one for the members, one per selected household and one for the pantry, well inside the API limit of 120
   requests a minute per key. After every change Home Assistant makes, it polls again right away.
 - If the key loses a scope or a list is deleted in the app, only the affected entities become unavailable; the rest
   keeps working. Lists and households you untick under **Configure** are removed with their devices.

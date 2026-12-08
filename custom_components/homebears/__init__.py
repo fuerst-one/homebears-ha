@@ -54,13 +54,15 @@ async def async_unload_entry(hass: HomeAssistant, entry: HomebearsConfigEntry) -
 
 @callback
 def _remove_stale_devices(hass: HomeAssistant, entry: HomebearsConfigEntry) -> None:
-    """Drop the devices of deselected lists, households and pantry, with their entities, and the pantry sensors of
-    households when the pantry is deselected.
+    """Drop the devices of deselected lists, households and pantry, with their entities, the circle's once no
+    household is selected, and the pantry sensors of households when the pantry is deselected.
 
     Goes by the selection, not by what the last poll returned: a list the API refuses for a moment must not lose
     the names and areas the user gave its entities.
     """
     selected = [*entry.options.get(CONF_SHOPPING_LISTS, []), *entry.options.get(CONF_HOUSEHOLDS, [])]
+    if entry.options.get(CONF_HOUSEHOLDS):
+        selected.append(entry.runtime_data.circle_id)
     if entry.options.get(CONF_PANTRY):
         selected.append(pantry_device_id(entry.runtime_data.circle_id))
     current = {(DOMAIN, homebears_id) for homebears_id in selected}

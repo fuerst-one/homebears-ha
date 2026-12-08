@@ -4,6 +4,7 @@ from collections.abc import Generator
 from typing import Any
 
 import pytest
+from freezegun.api import FrozenDateTimeFactory
 from homeassistant.const import CONF_API_KEY
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -31,6 +32,12 @@ HOUSEHOLD_URL = f"{CIRCLE_URL}/households/{HOUSEHOLD_ID}"
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> Generator[None]:
     yield
+
+
+@pytest.fixture(autouse=True)
+def frozen_today(freezer: FrozenDateTimeFactory) -> None:
+    """Tuesday 2026-11-24 in Berlin: this week runs from Monday the 23rd to Sunday the 29th."""
+    freezer.move_to("2026-11-24T08:00:00+00:00")
 
 
 def page(data: list[dict[str, Any]], page_number: int = 1, last_page: int = 1) -> dict[str, Any]:
@@ -74,16 +81,45 @@ def item(item_id: str, name: str, quantity: str | None = None, checked: bool = F
     }
 
 
-def occurrence(occurrence_id: str, task_id: str, name: str, due_on: str = "2026-11-24") -> dict[str, Any]:
+def occurrence(
+    occurrence_id: str,
+    task_id: str,
+    name: str,
+    due_on: str = "2026-11-24",
+    assignee: dict[str, str] | None = None,
+    pool: list[str] | None = None,
+) -> dict[str, Any]:
     return {
         "id": occurrence_id,
         "cleaning_task_id": task_id,
         "household_id": HOUSEHOLD_ID,
         "due_on": due_on,
         "status": "open",
-        "task": {"id": task_id, "name": name, "points": 1},
-        "assignee": {"id": "u1", "name": "Anna"},
+        "task": {
+            "id": task_id,
+            "name": name,
+            "icon": "broom",
+            "area": "Kitchen",
+            "points": 1,
+            "pool_user_ids": pool if pool is not None else ["u1", "u2"],
+        },
+        "assignee": assignee if assignee is not None else {"id": "u1", "name": "Anna"},
     }
+
+
+def member(user_id: str, name: str) -> dict[str, Any]:
+    return {
+        "user_id": user_id,
+        "name": name,
+        "email": f"{user_id}@example.com",
+        "avatar_url": None,
+        "role": "member",
+        "is_child": False,
+        "joined_at": "2026-11-01T08:00:00.000000Z",
+    }
+
+
+MEMBERS = [member("u1", "Anna"), member("u2", "Ben")]
 
 
 def pantry_item(
@@ -149,6 +185,7 @@ def register_api(aioclient_mock: AiohttpClientMocker, pantry: list[dict[str, Any
     """The mocks of `mock_api`; `pantry=None` answers the pantry with a missing scope."""
     aioclient_mock.get(f"{BASE_URL}/circles", json=page([circle()]))
     aioclient_mock.get(f"{CIRCLE_URL}/households", json=page([household()]))
+    aioclient_mock.get(f"{CIRCLE_URL}/members", json=page(MEMBERS))
     aioclient_mock.get(
         f"{CIRCLE_URL}/shopping-lists",
         json=page([shopping_list(), shopping_list(OTHER_LIST_ID, "Hardware", 0, 0)]),

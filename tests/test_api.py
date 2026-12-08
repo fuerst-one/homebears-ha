@@ -62,15 +62,17 @@ async def test_follows_every_page(client: HomebearsClient, aioclient_mock: Aioht
     assert [i["name"] for i in items] == ["Eggs", "Milk"]
 
 
-async def test_reads_open_occurrences_of_one_day(client: HomebearsClient, aioclient_mock: AiohttpClientMocker) -> None:
+async def test_reads_open_occurrences_of_a_date_range(
+    client: HomebearsClient, aioclient_mock: AiohttpClientMocker
+) -> None:
     aioclient_mock.get(f"{HOUSEHOLD_URL}/occurrences", json=page([]))
 
-    await client.get_open_occurrences(CIRCLE_ID, HOUSEHOLD_ID, date(2026, 11, 24))
+    await client.get_open_occurrences(CIRCLE_ID, HOUSEHOLD_ID, date(2026, 10, 25), date(2026, 11, 29))
 
     _, url, _, _ = aioclient_mock.mock_calls[0]
     assert url.query["status"] == "open"
-    assert url.query["from"] == "2026-11-24"
-    assert url.query["to"] == "2026-11-24"
+    assert url.query["from"] == "2026-10-25"
+    assert url.query["to"] == "2026-11-29"
 
 
 async def test_add_item_sends_only_the_given_fields(

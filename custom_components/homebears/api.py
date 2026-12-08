@@ -60,6 +60,9 @@ class HomebearsClient:
     async def get_households(self, circle_id: str) -> list[Json]:
         return await self._get_all(_path("circles", circle_id, "households"))
 
+    async def get_members(self, circle_id: str) -> list[Json]:
+        return await self._get_all(_path("circles", circle_id, "members"))
+
     async def get_shopping_lists(self, circle_id: str) -> list[Json]:
         return await self._get_all(_path("circles", circle_id, "shopping-lists"))
 
@@ -87,10 +90,11 @@ class HomebearsClient:
     async def get_chores(self, circle_id: str, household_id: str) -> list[Json]:
         return await self._get_all(self._household(circle_id, household_id) + _path("cleaning-tasks"))
 
-    async def get_open_occurrences(self, circle_id: str, household_id: str, day: date) -> list[Json]:
+    async def get_open_occurrences(self, circle_id: str, household_id: str, first: date, last: date) -> list[Json]:
+        """Open chores due from `first` to `last`, both included (the API allows at most 62 days)."""
         return await self._get_all(
             self._household(circle_id, household_id) + _path("occurrences"),
-            {"status": "open", "from": day.isoformat(), "to": day.isoformat()},
+            {"status": "open", "from": first.isoformat(), "to": last.isoformat()},
         )
 
     async def complete_occurrence(

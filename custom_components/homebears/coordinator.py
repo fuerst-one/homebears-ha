@@ -1,4 +1,4 @@
-"""Polls the selected shopping lists and households of one circle, and its pantry."""
+"""Polls the selected shopping lists and households of one circle, its members and its pantry."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date, tzinfo
+from datetime import date, timedelta, tzinfo
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -31,6 +31,9 @@ _LOGGER = logging.getLogger(__name__)
 # Short, so a run of quick to-do edits shows up at once instead of after the default 10 s cooldown.
 REFRESH_COOLDOWN = 1.0
 
+# How far back overdue chores reach, as in the app's own overdue list.
+OVERDUE_LOOKBACK = timedelta(days=30)
+
 type HomebearsConfigEntry = ConfigEntry[HomebearsCoordinator]
 
 
@@ -49,11 +52,33 @@ class Household:
     id: str
     name: str
     timezone: tzinfo
-    open_today: list[Json]
+    # Open chores from the overdue window through this Sunday, by due date.
+    open_chores: list[Json]
 
     @property
     def today(self) -> date:
         return dt_util.now(self.timezone).date()
+
+    @property
+    def week_start(self) -> date:
+        """This week's Monday, in the household's timezone, as the app counts weeks."""
+        return self.today - timedelta(days=self.today.weekday())
+
+    @property
+    def open_today(self) -> list[Json]:
+        today = self.today.isoformat()
+        return [o for o in self.open_chores if o.get("due_on") == today]
+
+    @property
+    def this_week(self) -> list[Json]:
+        monday = self.week_start.isoformat()
+        return [o for o in self.open_chores if (o.get("due_on") or "") >= monday]
+
+    @property
+    def overdue(self) -> list[Json]:
+        """Still open from before this week, the same cut as the app's overdue list."""
+        monday = self.week_start.isoformat()
+        return [o for o in self.open_chores if (o.get("due_on") or "") < monday]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +87,8 @@ class HomebearsData:
     households: dict[str, Household]
     # None: the pantry is not selected, or the key may not read it.
     pantry: list[Json] | None = None
+    # None: no household is selected, or the key may not read the members.
+    members: list[Json] | None = None
 
     def pantry_at(self, household_id: str | None = None) -> list[Json]:
         """Every pantry's items, or what one household has at home: its own and the circle's shared ones."""
@@ -108,11 +135,13 @@ class HomebearsCoordinator(DataUpdateCoordinator[HomebearsData]):
                 self._fetch_households(options.get(CONF_HOUSEHOLDS, [])),
                 self._fetch_pantry(options.get(CONF_PANTRY, False)),
             )
+            # Only for crediting chores, so only once a household's chores are shown.
+            members = await self._readable(self.client.get_members(self.circle_id)) if households else None
         except HomebearsAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except HomebearsError as err:
             raise UpdateFailed(str(err)) from err
-        data = HomebearsData(shopping_lists, households, pantry)
+        data = HomebearsData(shopping_lists, households, pantry, members)
         self._announce_low_stock(data)
         return data
 
@@ -170,12 +199,19 @@ class HomebearsCoordinator(DataUpdateCoordinator[HomebearsData]):
             Household(row["id"], row.get("name") or "", await self._timezone(row.get("timezone")), []) for row in rows
         ]
         occurrences = await asyncio.gather(
-            *(self._readable(self.client.get_open_occurrences(self.circle_id, h.id, h.today)) for h in households)
+            *(
+                self._readable(
+                    self.client.get_open_occurrences(
+                        self.circle_id, h.id, h.today - OVERDUE_LOOKBACK, h.week_start + timedelta(days=6)
+                    )
+                )
+                for h in households
+            )
         )
         return {
-            h.id: Household(h.id, h.name, h.timezone, open_today)
-            for h, open_today in zip(households, occurrences, strict=True)
-            if open_today is not None
+            h.id: Household(h.id, h.name, h.timezone, sorted(open_chores, key=lambda o: o.get("due_on") or ""))
+            for h, open_chores in zip(households, occurrences, strict=True)
+            if open_chores is not None
         }
 
     async def _selected_rows(

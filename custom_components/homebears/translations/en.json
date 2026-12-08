@@ -22,7 +22,7 @@
       },
       "select": {
         "title": "Choose what to show",
-        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets a sensor with the chores open today; the pantry gets sensors for what is low, what expires and everything in it.",
+        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets sensors for the chores open today, this week and overdue; the circle gets a members sensor; the pantry gets sensors for what is low, what expires and everything in it.",
         "data": {
           "shopping_lists": "Shopping lists",
           "households": "Households",
@@ -83,6 +83,18 @@
       "chores_open_today": {
         "name": "Chores open today",
         "unit_of_measurement": "chores"
+      },
+      "chores_this_week": {
+        "name": "Chores this week",
+        "unit_of_measurement": "chores"
+      },
+      "chores_overdue": {
+        "name": "Chores overdue",
+        "unit_of_measurement": "chores"
+      },
+      "members": {
+        "name": "Members",
+        "unit_of_measurement": "members"
       },
       "pantry_low_stock": {
         "name": "Low stock",
@@ -173,11 +185,11 @@
     },
     "complete_chore": {
       "name": "Complete chore",
-      "description": "Ticks off a chore. A scheduled chore completes today's open occurrence; an on-demand chore is logged as done now.",
+      "description": "Ticks off a chore. A scheduled chore named by its name completes today's open occurrence (pass an occurrence id for another day); an on-demand chore is logged as done now. Answers with the occurrence it ticked off.",
       "fields": {
         "entity_id": {
           "name": "Household",
-          "description": "The household's 'Chores open today' sensor. Optional when only one household is set up."
+          "description": "One of the household's chores sensors. Optional when only one household is set up."
         },
         "chore": {
           "name": "Chore",

@@ -86,6 +86,22 @@ async def test_complete_by_occurrence_id(
     assert writes(aioclient_mock) == [("POST", f"{HOUSEHOLD_URL}/occurrences/o1/complete", {})]
 
 
+async def test_complete_chore_answers_which_occurrence_it_ticked_off(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_api, config_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.post(f"{HOUSEHOLD_URL}/occurrences/o1/complete", json={"data": {}})
+    aioclient_mock.post(f"{HOUSEHOLD_URL}/occurrences/o2/complete", json={"data": {}})
+    aioclient_mock.post(f"{HOUSEHOLD_URL}/cleaning-tasks/t3/complete", status=201, json={"data": {}})
+    await setup_integration(hass, config_entry)
+
+    async def answer(data: dict[str, Any]) -> Any:
+        return await hass.services.async_call(DOMAIN, "complete_chore", data, blocking=True, return_response=True)
+
+    assert await answer({"occurrence_id": "o1"}) == {"completed": True, "occurrence_id": "o1"}
+    assert await answer({"chore": "take out the bins"}) == {"completed": True, "occurrence_id": "o2"}
+    assert await answer({"chore": "t3"}) == {"completed": True, "occurrence_id": None}
+
+
 async def test_a_scheduled_chore_that_is_not_open_today_is_an_error(
     hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_api, config_entry: MockConfigEntry
 ) -> None:
@@ -131,3 +147,19 @@ async def test_by_name_prefers_the_same_named_chore_that_is_open_today(
     await call(hass, "complete_chore", {"chore": "Vacuum"})
 
     assert writes(aioclient_mock) == [("POST", f"{HOUSEHOLD_URL}/occurrences/o8/complete", {})]
+
+
+async def test_the_overdue_and_this_week_sensors_pick_the_household_too(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker, mock_api, config_entry: MockConfigEntry
+) -> None:
+    aioclient_mock.post(f"{HOUSEHOLD_URL}/occurrences/o1/complete", json={"data": {}})
+    aioclient_mock.post(f"{HOUSEHOLD_URL}/occurrences/o2/complete", json={"data": {}})
+    await setup_integration(hass, config_entry)
+
+    await call(hass, "complete_chore", {ATTR_ENTITY_ID: "sensor.home_chores_overdue", "occurrence_id": "o1"})
+    await call(hass, "complete_chore", {ATTR_ENTITY_ID: "sensor.home_chores_this_week", "occurrence_id": "o2"})
+
+    assert writes(aioclient_mock) == [
+        ("POST", f"{HOUSEHOLD_URL}/occurrences/o1/complete", {}),
+        ("POST", f"{HOUSEHOLD_URL}/occurrences/o2/complete", {}),
+    ]

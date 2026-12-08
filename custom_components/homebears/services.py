@@ -5,13 +5,13 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import ATTR_ENTITY_ID
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
 from .api import Json
-from .const import CHORES_OPEN_TODAY, DOMAIN
+from .const import CHORES_OPEN_TODAY, CHORES_OVERDUE, CHORES_THIS_WEEK, DOMAIN
 from .coordinator import HomebearsConfigEntry, HomebearsCoordinator, Household
 from .entity import pantry_device_id
 from .errors import raise_for_homebears
@@ -33,7 +33,7 @@ AMOUNT = vol.All(vol.Coerce(float), vol.Range(min=0, min_included=False, max=1_0
 STOCK = vol.All(vol.Coerce(float), vol.Range(min=0, max=1_000_000))
 PANTRY_NAME = vol.All(cv.string, vol.Length(min=1, max=100))
 
-CHORES_SENSOR_SUFFIX = f"_{CHORES_OPEN_TODAY}"
+CHORES_SENSOR_SUFFIXES = tuple(f"_{key}" for key in (CHORES_OPEN_TODAY, CHORES_THIS_WEEK, CHORES_OVERDUE))
 
 ADD_SHOPPING_ITEM_SCHEMA = vol.Schema(
     {
@@ -90,7 +90,7 @@ RESTOCK_PANTRY_ITEM_SCHEMA = vol.Schema(
 @callback
 def async_setup_services(hass: HomeAssistant) -> None:
     async def add_shopping_item(call: ServiceCall) -> None:
-        coordinator, list_id = _resolve(hass, call.data[ATTR_ENTITY_ID], "todo", "", "not_a_homebears_list")
+        coordinator, list_id = _resolve(hass, call.data[ATTR_ENTITY_ID], "todo", ("",), "not_a_homebears_list")
         async with raise_for_homebears():
             await coordinator.client.add_item(
                 coordinator.circle_id,
@@ -101,7 +101,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
         await coordinator.async_request_refresh()
 
-    async def complete_chore(call: ServiceCall) -> None:
+    async def complete_chore(call: ServiceCall) -> ServiceResponse:
         coordinator, household = _household_for(hass, call.data.get(ATTR_ENTITY_ID))
         credited = call.data.get(ATTR_CREDITED_USER_ID) or None
         client, circle_id = coordinator.client, coordinator.circle_id
@@ -109,8 +109,10 @@ def async_setup_services(hass: HomeAssistant) -> None:
             if occurrence_id := call.data.get(ATTR_OCCURRENCE_ID):
                 await client.complete_occurrence(circle_id, household.id, occurrence_id, credited)
             else:
-                await _complete_by_chore(coordinator, household, call.data[ATTR_CHORE], credited)
+                occurrence_id = await _complete_by_chore(coordinator, household, call.data[ATTR_CHORE], credited)
         await coordinator.async_request_refresh()
+        # Scripts call this with continue_on_error; a response is how they tell success from a failure.
+        return {"completed": True, "occurrence_id": occurrence_id}
 
     async def add_pantry_item(call: ServiceCall) -> None:
         coordinator, household_id = _pantry_for(hass, call.data.get(ATTR_ENTITY_ID))
@@ -143,7 +145,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
         await coordinator.async_request_refresh()
 
     hass.services.async_register(DOMAIN, "add_shopping_item", add_shopping_item, ADD_SHOPPING_ITEM_SCHEMA)
-    hass.services.async_register(DOMAIN, "complete_chore", complete_chore, COMPLETE_CHORE_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, "complete_chore", complete_chore, COMPLETE_CHORE_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
     hass.services.async_register(DOMAIN, "add_pantry_item", add_pantry_item, ADD_PANTRY_ITEM_SCHEMA)
     hass.services.async_register(DOMAIN, "consume_pantry_item", consume_pantry_item, CONSUME_PANTRY_ITEM_SCHEMA)
     hass.services.async_register(DOMAIN, "restock_pantry_item", restock_pantry_item, RESTOCK_PANTRY_ITEM_SCHEMA)
@@ -151,7 +155,8 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
 async def _complete_by_chore(
     coordinator: HomebearsCoordinator, household: Household, wanted: str, credited: str | None
-) -> None:
+) -> str | None:
+    """Completes the chore and returns the occurrence it ticked off (None for an on-demand chore)."""
     client, circle_id = coordinator.client, coordinator.circle_id
     chores = await client.get_chores(circle_id, household.id)
     by_id = [c for c in chores if c.get("id") == wanted]
@@ -164,11 +169,12 @@ async def _complete_by_chore(
         )
     if on_demand := next((c for c in matches if c.get("on_demand")), None):
         await client.complete_on_demand_chore(circle_id, household.id, on_demand["id"], credited)
-        return
+        return None
 
     # Fetched fresh rather than from the last poll: someone may have ticked it off in the app since. Several
     # chores may share a name (one per room), so any of them that is open today will do.
-    open_today = await client.get_open_occurrences(circle_id, household.id, household.today)
+    today = household.today
+    open_today = await client.get_open_occurrences(circle_id, household.id, today, today)
     ids = {c["id"] for c in matches}
     occurrence = next((o for o in open_today if o.get("cleaning_task_id") in ids), None)
     if occurrence is None:
@@ -178,12 +184,13 @@ async def _complete_by_chore(
             translation_placeholders={"chore": matches[0].get("name") or wanted, "household": household.name},
         )
     await client.complete_occurrence(circle_id, household.id, occurrence["id"], credited)
+    return occurrence["id"]
 
 
 def _household_for(hass: HomeAssistant, entity_id: str | None) -> tuple[HomebearsCoordinator, Household]:
     if entity_id is not None:
         coordinator, household_id = _resolve(
-            hass, entity_id, "sensor", CHORES_SENSOR_SUFFIX, "not_a_homebears_household"
+            hass, entity_id, "sensor", CHORES_SENSOR_SUFFIXES, "not_a_homebears_household"
         )
         return coordinator, coordinator.data.households[household_id]
 
@@ -254,16 +261,17 @@ def _pantry_item_id(coordinator: HomebearsCoordinator, wanted: str, household_id
 
 
 def _resolve(
-    hass: HomeAssistant, entity_id: str, domain: str, suffix: str, error_key: str
+    hass: HomeAssistant, entity_id: str, domain: str, suffixes: tuple[str, ...], error_key: str
 ) -> tuple[HomebearsCoordinator, str]:
-    """The coordinator and the Homebears id behind one of this integration's entities."""
+    """The coordinator and the Homebears id behind one of this integration's entities, by unique id suffix."""
     entry = er.async_get(hass).async_get(entity_id)
     loaded = {e.entry_id: e for e in _loaded_entries(hass)}
+    suffix = next((s for s in suffixes if entry is not None and entry.unique_id.endswith(s)), None)
     if (
         entry is None
         or entry.platform != DOMAIN
         or entry.domain != domain
-        or not entry.unique_id.endswith(suffix)
+        or suffix is None
         or entry.config_entry_id not in loaded
     ):
         raise ServiceValidationError(
