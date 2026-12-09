@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Homebears verbinden",
-        "description": "Erstelle in der Homebears-App unter Einstellungen → API-Schlüssel einen persönlichen Schlüssel. Gib ihm `shopping:write` für die Einkaufslisten, `cleaning:write` für Aufgaben und `households:read`, damit die Einrichtung deine Haushalte auflisten kann. Für den Vorrat zusätzlich `pantry:write`.",
+        "description": "Erstelle den Schlüssel in der Homebears-App unter Einstellungen → Integrationen → Home Assistant: Er bekommt alle Bereiche, die diese Integration nutzt. Ein eigener Schlüssel (Einstellungen → Integrationen → API-Schlüssel) geht auch: `shopping:write` für die Einkaufslisten, `cleaning:write` für Aufgaben, `households:read`, damit die Einrichtung deine Haushalte auflisten kann, `pantry:write` für den Vorrat, `meals:write` für Mahlzeiten, `calendar:read` für den Kalender, `money:write` für Rechnungen und Salden und `notifications:write` für Benachrichtigungen.",
         "data": {
           "base_url": "API-Adresse",
           "api_key": "API-Schlüssel"
@@ -22,11 +22,15 @@
       },
       "select": {
         "title": "Auswählen, was angezeigt wird",
-        "description": "Jede Einkaufsliste wird eine To-do-Liste und ein Sensor für offene Einträge; jeder Haushalt bekommt Sensoren für die heute, diese Woche und überfällig offenen Aufgaben; der Kreis bekommt einen Mitglieder-Sensor; der Vorrat bekommt Sensoren für Knappes, Ablaufendes und alles darin.",
+        "description": "Jede Einkaufsliste wird eine To-do-Liste und ein Sensor für offene Einträge; jeder Haushalt bekommt eine Aufgaben-To-do-Liste, Sensoren für die heute, diese Woche und überfällig offenen Aufgaben und für heutiges Frühstück, Mittag- und Abendessen; der Kreis bekommt Sensoren für Mitglieder, die nächste fällige Rechnung, deinen Saldo und deine ungelesenen Benachrichtigungen; der Vorrat bekommt Sensoren für Knappes, Ablaufendes und alles darin.",
         "data": {
           "shopping_lists": "Einkaufslisten",
           "households": "Haushalte",
-          "pantry": "Vorrat"
+          "pantry": "Vorrat",
+          "calendar": "Kalender"
+        },
+        "data_description": {
+          "calendar": "Der Kalender des Kreises: abonnierte Kalender sowie Aufgaben, Rechnungen und Mahlzeiten."
         }
       },
       "reauth_confirm": {
@@ -41,7 +45,7 @@
       "cannot_connect": "Homebears ist nicht erreichbar. Prüfe die API-Adresse und deine Verbindung.",
       "invalid_auth": "Homebears hat diesen API-Schlüssel nicht angenommen.",
       "invalid_key_format": "Ein Homebears-API-Schlüssel beginnt mit hb_.",
-      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt oder den Vorrat.",
+      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt, den Vorrat oder den Kalender.",
       "wrong_circle": "Dieser Schlüssel erreicht den Kreis dieses Eintrags nicht.",
       "unknown": "Unerwarteter Fehler, siehe Protokoll.",
       "invalid_url": "Gib eine http://- oder https://-Adresse ein.",
@@ -62,12 +66,16 @@
         "data": {
           "shopping_lists": "Einkaufslisten",
           "households": "Haushalte",
-          "pantry": "Vorrat"
+          "pantry": "Vorrat",
+          "calendar": "Kalender"
+        },
+        "data_description": {
+          "calendar": "Der Kalender des Kreises: abonnierte Kalender sowie Aufgaben, Rechnungen und Mahlzeiten."
         }
       }
     },
     "error": {
-      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt oder den Vorrat."
+      "nothing_selected": "Wähle mindestens eine Einkaufsliste, einen Haushalt, den Vorrat oder den Kalender."
     },
     "abort": {
       "cannot_connect": "Homebears ist nicht erreichbar. Prüfe die API-Adresse und deine Verbindung.",
@@ -116,6 +124,30 @@
       },
       "household_pantry_items": {
         "name": "Vorrat"
+      },
+      "meal_breakfast": {
+        "name": "Frühstück"
+      },
+      "meal_lunch": {
+        "name": "Mittagessen"
+      },
+      "meal_dinner": {
+        "name": "Abendessen"
+      },
+      "next_bill_due": {
+        "name": "Nächste fällige Rechnung"
+      },
+      "my_balance": {
+        "name": "Mein Saldo"
+      },
+      "unread_notifications": {
+        "name": "Ungelesene Benachrichtigungen",
+        "unit_of_measurement": "Benachrichtigungen"
+      }
+    },
+    "todo": {
+      "chores": {
+        "name": "Aufgaben"
       }
     }
   },
@@ -133,10 +165,10 @@
       "message": "{entity_id} ist keine Homebears-Einkaufsliste."
     },
     "not_a_homebears_household": {
-      "message": "{entity_id} ist kein Homebears-Aufgabensensor."
+      "message": "{entity_id} ist keine Entität eines Homebears-Haushalts."
     },
     "household_required": {
-      "message": "Es sind mehrere Haushalte eingerichtet; wähle den Aufgabensensor des Haushalts."
+      "message": "Es sind mehrere (oder keine) Haushalte eingerichtet; wähle eine Entität des Haushalts."
     },
     "chore_not_found": {
       "message": "Keine Aufgabe mit dem Namen oder der ID „{chore}“ in {household}."
@@ -158,6 +190,30 @@
     },
     "pantry_item_ambiguous": {
       "message": "Mehrere Haushalte haben \"{item}\", geteilt ist es nicht: wähle den Vorratssensor des Haushalts."
+    },
+    "not_a_homebears_entity": {
+      "message": "{entity_id} ist keine Homebears-Entität."
+    },
+    "circle_required": {
+      "message": "Es sind mehrere Kreise eingerichtet; wähle eine Entität des Kreises."
+    },
+    "chore_only_completes": {
+      "message": "Aufgaben lassen sich hier nur abhaken; planen, umbenennen oder entfernen geht in der Homebears-App."
+    },
+    "bill_due_not_found": {
+      "message": "Keine zu buchende fällige Rechnung heißt \"{bill}\" oder hat diese ID."
+    },
+    "bill_due_ambiguous": {
+      "message": "Von „{bill}“ warten mehrere Fälligkeiten; gib stattdessen die ID der Fälligkeit an: {dues}."
+    },
+    "member_not_found": {
+      "message": "Kein Mitglied des Kreises heißt \"{member}\" oder hat diese ID."
+    },
+    "member_ambiguous": {
+      "message": "Mehrere Mitglieder heißen \"{member}\"; nimm die ID aus dem Mitglieder-Sensor."
+    },
+    "currency_unknown": {
+      "message": "Die Hauptwährung des Kreises ist unbekannt; gib die Währung an oder erlaube dem Schlüssel, Geld zu lesen (money:read)."
     }
   },
   "services": {
@@ -189,7 +245,7 @@
       "fields": {
         "entity_id": {
           "name": "Haushalt",
-          "description": "Einer der Aufgaben-Sensoren des Haushalts. Optional, wenn nur ein Haushalt eingerichtet ist."
+          "description": "Eine Entität des Haushalts, z. B. seine Aufgaben-To-do-Liste. Optional, wenn nur ein Haushalt eingerichtet ist."
         },
         "chore": {
           "name": "Aufgabe",
@@ -277,6 +333,241 @@
           "name": "Neue Menge",
           "description": "Setzt den Bestand, statt ihn zu erhöhen."
         }
+      }
+    },
+    "skip_chore": {
+      "name": "Aufgabe überspringen",
+      "description": "Überspringt eine Aufgabe: Niemand bekommt Punkte, niemand verliert welche. Per Name das heute offene Vorkommen; antwortet mit dem übersprungenen Vorkommen.",
+      "fields": {
+        "entity_id": {
+          "name": "Haushalt",
+          "description": "Eine Entität des Haushalts, z. B. seine Aufgaben-To-do-Liste. Optional, wenn nur ein Haushalt eingerichtet ist."
+        },
+        "chore": {
+          "name": "Aufgabe",
+          "description": "Name oder ID der Aufgabe."
+        },
+        "occurrence_id": {
+          "name": "Vorkommens-ID",
+          "description": "Statt einer Aufgabe: ein Vorkommen, z. B. aus den Attributen des Aufgabensensors."
+        }
+      }
+    },
+    "claim_chore": {
+      "name": "Aufgabe übernehmen",
+      "description": "Übernimmt eine nicht zugewiesene offene Aufgabe für den Besitzer des API-Schlüssels. Per Name das heute offene Vorkommen; antwortet mit dem übernommenen Vorkommen.",
+      "fields": {
+        "entity_id": {
+          "name": "Haushalt",
+          "description": "Eine Entität des Haushalts, z. B. seine Aufgaben-To-do-Liste. Optional, wenn nur ein Haushalt eingerichtet ist."
+        },
+        "chore": {
+          "name": "Aufgabe",
+          "description": "Name oder ID der Aufgabe."
+        },
+        "occurrence_id": {
+          "name": "Vorkommens-ID",
+          "description": "Statt einer Aufgabe: ein Vorkommen, z. B. aus den Attributen des Aufgabensensors."
+        }
+      }
+    },
+    "add_low_stock_to_shopping_list": {
+      "name": "Knappes auf die Einkaufsliste",
+      "description": "Setzt alles Knappe oder Leere aus dem Vorrat auf eine Einkaufsliste, je eine Zeile: bei der Liste eines Haushalts, was dieser Haushalt hat, sonst aus jedem Vorrat. Antwortet, wie viele hinzukamen.",
+      "fields": {
+        "entity_id": {
+          "name": "Einkaufsliste",
+          "description": "Die Homebears-To-do-Liste, zu der hinzugefügt wird."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID und denselben Feldern, und Homebears wendet ihn innerhalb von 24 Stunden nur einmal an."
+        }
+      }
+    },
+    "add_week_to_shopping_list": {
+      "name": "Woche auf die Einkaufsliste",
+      "description": "Setzt die Zutaten der geplanten Rezepte eines Haushalts für eine Woche auf eine Einkaufsliste, umgerechnet und zusammengefasst, ohne optionale und was der Vorrat hat. Antwortet, wie viele hinzukamen.",
+      "fields": {
+        "entity_id": {
+          "name": "Einkaufsliste",
+          "description": "Die Homebears-To-do-Liste, zu der hinzugefügt wird."
+        },
+        "household": {
+          "name": "Haushalt",
+          "description": "Eine Entität des Haushalts, z. B. ein Mahlzeiten-Sensor. Optional, wenn im Kreis nur ein Haushalt eingerichtet ist."
+        },
+        "week_start": {
+          "name": "Woche ab",
+          "description": "Erster Tag der Woche (7 Tage). Standard: diese Woche, Montag bis Sonntag."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID, Liste, demselben Haushalt und derselben Woche, und eine schon hinzugefügte Zeile kommt nicht noch einmal dazu."
+        }
+      }
+    },
+    "set_meal_cooked": {
+      "name": "Mahlzeit gekocht",
+      "description": "Hakt eine geplante Mahlzeit als gekocht ab (ein Rezept verbraucht seine Zutaten aus dem Vorrat) oder markiert sie als nicht gekocht und gibt zurück, was das Kochen verbraucht hat.",
+      "fields": {
+        "entity_id": {
+          "name": "Haushalt",
+          "description": "Eine Entität des Haushalts, z. B. ein Mahlzeiten-Sensor. Optional, wenn nur ein Haushalt eingerichtet ist."
+        },
+        "slot": {
+          "name": "Mahlzeit",
+          "description": "Frühstück, Mittag- oder Abendessen."
+        },
+        "date": {
+          "name": "Datum",
+          "description": "Der Tag; keiner, der noch bevorsteht. Standard: heute im Haushalt."
+        },
+        "cooked": {
+          "name": "Gekocht",
+          "description": "Aus markiert die Mahlzeit als nicht gekocht."
+        }
+      }
+    },
+    "book_bill_due": {
+      "name": "Fällige Rechnung buchen",
+      "description": "Bucht die Fälligkeit einer wiederkehrenden Rechnung als Ausgabe, genau wie in der App.",
+      "fields": {
+        "entity_id": {
+          "name": "Kreis",
+          "description": "Eine Entität des Kreises, z. B. sein Sensor für die nächste fällige Rechnung. Optional, wenn nur ein Kreis eingerichtet ist."
+        },
+        "bill": {
+          "name": "Rechnung",
+          "description": "Die ID der Fälligkeit oder ihrer Rechnung aus dem Sensor „Nächste fällige Rechnung“, oder der Name der Rechnung, solange nur eine Fälligkeit von ihr wartet."
+        },
+        "amount": {
+          "name": "Betrag",
+          "description": "Statt des Rechnungsbetrags, in ihrer Währung, z. B. 84,20."
+        },
+        "spent_on": {
+          "name": "Bezahlt am",
+          "description": "Statt des Fälligkeitsdatums."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID und denselben Feldern, und Homebears wendet ihn innerhalb von 24 Stunden nur einmal an."
+        }
+      }
+    },
+    "skip_bill_due": {
+      "name": "Fällige Rechnung überspringen",
+      "description": "Überspringt die Fälligkeit einer wiederkehrenden Rechnung: Es wird keine Ausgabe gebucht.",
+      "fields": {
+        "entity_id": {
+          "name": "Kreis",
+          "description": "Eine Entität des Kreises, z. B. sein Sensor für die nächste fällige Rechnung. Optional, wenn nur ein Kreis eingerichtet ist."
+        },
+        "bill": {
+          "name": "Rechnung",
+          "description": "Die ID der Fälligkeit oder ihrer Rechnung aus dem Sensor „Nächste fällige Rechnung“, oder der Name der Rechnung, solange nur eine Fälligkeit von ihr wartet."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID und denselben Feldern, und Homebears wendet ihn innerhalb von 24 Stunden nur einmal an."
+        }
+      }
+    },
+    "record_expense": {
+      "name": "Ausgabe eintragen",
+      "description": "Trägt eine geteilte Ausgabe ein, zu gleichen Teilen, genau wie in der App: Wer bezahlt hat und wer mitteilt, wird benachrichtigt. Antwortet mit der ID der Ausgabe.",
+      "fields": {
+        "entity_id": {
+          "name": "Kreis",
+          "description": "Eine Entität des Kreises. Optional, wenn nur ein Kreis eingerichtet ist."
+        },
+        "description": {
+          "name": "Beschreibung",
+          "description": "Wofür."
+        },
+        "amount": {
+          "name": "Betrag",
+          "description": "In der Haupteinheit der Währung, z. B. 24,90."
+        },
+        "currency": {
+          "name": "Währung",
+          "description": "ISO-Code wie bezahlt, z. B. USD. Standard: die Hauptwährung des Kreises."
+        },
+        "paid_by": {
+          "name": "Bezahlt von",
+          "description": "Name oder ID des Mitglieds (Mitglieder-Sensor)."
+        },
+        "split_with": {
+          "name": "Geteilt mit",
+          "description": "Namen oder IDs derer, die zu gleichen Teilen teilen (wer bezahlt hat, nur wenn er mitteilt). Standard: alle Mitglieder."
+        },
+        "spent_on": {
+          "name": "Datum",
+          "description": "Standard: heute."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID und denselben Feldern, und Homebears wendet ihn innerhalb von 24 Stunden nur einmal an."
+        }
+      }
+    },
+    "record_settlement": {
+      "name": "Ausgleich eintragen",
+      "description": "Trägt ein, dass ein Mitglied einem anderen Geld zurückgezahlt hat, in der Hauptwährung des Kreises. Antwortet mit der ID des Ausgleichs.",
+      "fields": {
+        "entity_id": {
+          "name": "Kreis",
+          "description": "Eine Entität des Kreises. Optional, wenn nur ein Kreis eingerichtet ist."
+        },
+        "paid_by": {
+          "name": "Bezahlt von",
+          "description": "Wer gezahlt hat: Name oder ID des Mitglieds."
+        },
+        "paid_to": {
+          "name": "Bezahlt an",
+          "description": "Wer es bekommen hat: Name oder ID des Mitglieds."
+        },
+        "amount": {
+          "name": "Betrag",
+          "description": "In der Haupteinheit der Hauptwährung, z. B. 20."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Optionale Notiz."
+        },
+        "request_id": {
+          "name": "Anfrage-ID",
+          "description": "Macht einen erneuten Versuch sicher: Wiederhole den Aufruf mit derselben ID und denselben Feldern, und Homebears wendet ihn innerhalb von 24 Stunden nur einmal an."
+        }
+      }
+    },
+    "mark_notifications_read": {
+      "name": "Benachrichtigungen als gelesen markieren",
+      "description": "Markiert die ungelesenen Benachrichtigungen des Kreises für den Besitzer des API-Schlüssels als gelesen, oder eine davon.",
+      "fields": {
+        "entity_id": {
+          "name": "Kreis",
+          "description": "Eine Entität des Kreises, z. B. sein Sensor für ungelesene Benachrichtigungen. Optional, wenn nur ein Kreis eingerichtet ist."
+        },
+        "notification_id": {
+          "name": "Benachrichtigungs-ID",
+          "description": "Nur diese, z. B. aus dem Ereignis homebears_notification."
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_scopes": {
+      "title": "Dem Homebears-Schlüssel für {circle} fehlen neue Funktionen",
+      "description": "Der API-Schlüssel von {circle} kann noch nicht alles lesen, was diese Integration zeigt (es fehlt: {scopes}), deshalb bleiben einige Entitäten nicht verfügbar. Öffne Homebears → Einstellungen → Integrationen → Home Assistant und tippe auf **Neue Funktionen erlauben**. Ein neuer Schlüssel ist nicht nötig; diese Meldung verschwindet innerhalb einer Minute."
+    }
+  },
+  "selector": {
+    "meal_slot": {
+      "options": {
+        "breakfast": "Frühstück",
+        "lunch": "Mittagessen",
+        "dinner": "Abendessen"
       }
     }
   }

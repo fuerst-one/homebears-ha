@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect Homebears",
-        "description": "Create a personal API key in the Homebears app under Settings → API keys. Give it `shopping:write` for the shopping lists, `cleaning:write` for chores and `households:read` so this setup can list your households. Add `pantry:write` for the pantry.",
+        "description": "Create the key in the Homebears app under Settings → Integrations → Home Assistant: it gets every scope this integration uses. A key of your own (Settings → Integrations → API keys) works too: `shopping:write` for the shopping lists, `cleaning:write` for chores, `households:read` so this setup can list your households, `pantry:write` for the pantry, `meals:write` for meals, `calendar:read` for the calendar, `money:write` for bills and balances and `notifications:write` for notifications.",
         "data": {
           "base_url": "API address",
           "api_key": "API key"
@@ -22,11 +22,15 @@
       },
       "select": {
         "title": "Choose what to show",
-        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets sensors for the chores open today, this week and overdue; the circle gets a members sensor; the pantry gets sensors for what is low, what expires and everything in it.",
+        "description": "Each shopping list becomes a to-do list and an open-items sensor; each household gets a chores to-do list, sensors for the chores open today, this week and overdue and for today's breakfast, lunch and dinner; the circle gets sensors for its members, the next bill due, your balance and your unread notifications; the pantry gets sensors for what is low, what expires and everything in it.",
         "data": {
           "shopping_lists": "Shopping lists",
           "households": "Households",
-          "pantry": "Pantry"
+          "pantry": "Pantry",
+          "calendar": "Calendar"
+        },
+        "data_description": {
+          "calendar": "The circle's calendar: subscribed calendars, and chores, bills and meals."
         }
       },
       "reauth_confirm": {
@@ -41,7 +45,7 @@
       "cannot_connect": "Could not reach Homebears. Check the API address and your connection.",
       "invalid_auth": "Homebears did not accept this API key.",
       "invalid_key_format": "A Homebears API key starts with hb_.",
-      "nothing_selected": "Choose at least one shopping list, household or the pantry.",
+      "nothing_selected": "Choose at least one shopping list, household, the pantry or the calendar.",
       "wrong_circle": "This key cannot reach the circle of this entry.",
       "unknown": "Unexpected error, see the log.",
       "invalid_url": "Enter an http:// or https:// address.",
@@ -62,12 +66,16 @@
         "data": {
           "shopping_lists": "Shopping lists",
           "households": "Households",
-          "pantry": "Pantry"
+          "pantry": "Pantry",
+          "calendar": "Calendar"
+        },
+        "data_description": {
+          "calendar": "The circle's calendar: subscribed calendars, and chores, bills and meals."
         }
       }
     },
     "error": {
-      "nothing_selected": "Choose at least one shopping list, household or the pantry."
+      "nothing_selected": "Choose at least one shopping list, household, the pantry or the calendar."
     },
     "abort": {
       "cannot_connect": "Could not reach Homebears. Check the API address and your connection.",
@@ -116,6 +124,30 @@
       },
       "household_pantry_items": {
         "name": "Pantry items"
+      },
+      "meal_breakfast": {
+        "name": "Breakfast"
+      },
+      "meal_lunch": {
+        "name": "Lunch"
+      },
+      "meal_dinner": {
+        "name": "Dinner"
+      },
+      "next_bill_due": {
+        "name": "Next bill due"
+      },
+      "my_balance": {
+        "name": "My balance"
+      },
+      "unread_notifications": {
+        "name": "Unread notifications",
+        "unit_of_measurement": "notifications"
+      }
+    },
+    "todo": {
+      "chores": {
+        "name": "Chores"
       }
     }
   },
@@ -133,10 +165,10 @@
       "message": "{entity_id} is not a Homebears shopping list."
     },
     "not_a_homebears_household": {
-      "message": "{entity_id} is not a Homebears chores sensor."
+      "message": "{entity_id} is not an entity of a Homebears household."
     },
     "household_required": {
-      "message": "Several households are set up; pick the household's chores sensor."
+      "message": "Several households (or none) are set up; pick one of the household's entities."
     },
     "chore_not_found": {
       "message": "No chore called or with the id \"{chore}\" in {household}."
@@ -158,6 +190,30 @@
     },
     "pantry_item_ambiguous": {
       "message": "Several households have \"{item}\" and the circle has none to share: pick the household's pantry sensor."
+    },
+    "not_a_homebears_entity": {
+      "message": "{entity_id} is not a Homebears entity."
+    },
+    "circle_required": {
+      "message": "Several circles are set up; pick one of the circle's entities."
+    },
+    "chore_only_completes": {
+      "message": "Chores can only be ticked off here; plan, rename or remove them in the Homebears app."
+    },
+    "bill_due_not_found": {
+      "message": "No bill due waiting to be booked is called or has the id \"{bill}\"."
+    },
+    "bill_due_ambiguous": {
+      "message": "Several dues of \"{bill}\" are waiting; give the due's id instead: {dues}."
+    },
+    "member_not_found": {
+      "message": "No member of the circle is called or has the id \"{member}\"."
+    },
+    "member_ambiguous": {
+      "message": "Several members are called \"{member}\"; use the id from the members sensor."
+    },
+    "currency_unknown": {
+      "message": "The circle's main currency is unknown; give the currency, or let the key read money (money:read)."
     }
   },
   "services": {
@@ -189,7 +245,7 @@
       "fields": {
         "entity_id": {
           "name": "Household",
-          "description": "One of the household's chores sensors. Optional when only one household is set up."
+          "description": "One of the household's entities, e.g. its chores to-do list. Optional when only one household is set up."
         },
         "chore": {
           "name": "Chore",
@@ -277,6 +333,241 @@
           "name": "New amount",
           "description": "Sets the stock instead of adding to it."
         }
+      }
+    },
+    "skip_chore": {
+      "name": "Skip chore",
+      "description": "Skips a chore: nobody gets points and nobody loses any. By name, today's open occurrence; answers with the occurrence it skipped.",
+      "fields": {
+        "entity_id": {
+          "name": "Household",
+          "description": "One of the household's entities, e.g. its chores to-do list. Optional when only one household is set up."
+        },
+        "chore": {
+          "name": "Chore",
+          "description": "The chore's name or id."
+        },
+        "occurrence_id": {
+          "name": "Occurrence id",
+          "description": "Instead of a chore: one occurrence, e.g. from the chores sensor's attributes."
+        }
+      }
+    },
+    "claim_chore": {
+      "name": "Claim chore",
+      "description": "Takes an unassigned open chore for the API key's owner. By name, today's open occurrence; answers with the occurrence it claimed.",
+      "fields": {
+        "entity_id": {
+          "name": "Household",
+          "description": "One of the household's entities, e.g. its chores to-do list. Optional when only one household is set up."
+        },
+        "chore": {
+          "name": "Chore",
+          "description": "The chore's name or id."
+        },
+        "occurrence_id": {
+          "name": "Occurrence id",
+          "description": "Instead of a chore: one occurrence, e.g. from the chores sensor's attributes."
+        }
+      }
+    },
+    "add_low_stock_to_shopping_list": {
+      "name": "Add low stock to shopping list",
+      "description": "Puts every pantry item that is low or out on a shopping list, one line each: for a household's list what that household keeps, else every pantry. Answers how many it added.",
+      "fields": {
+        "entity_id": {
+          "name": "Shopping list",
+          "description": "The Homebears to-do list to add to."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id and the same fields, and Homebears applies it only once within 24 hours."
+        }
+      }
+    },
+    "add_week_to_shopping_list": {
+      "name": "Add week to shopping list",
+      "description": "Puts the ingredients of a household's planned recipes for a week on a shopping list, scaled and merged, leaving out optional ones and what the pantry has. Answers how many it added.",
+      "fields": {
+        "entity_id": {
+          "name": "Shopping list",
+          "description": "The Homebears to-do list to add to."
+        },
+        "household": {
+          "name": "Household",
+          "description": "One of the household's entities, e.g. a meal sensor. Optional when the circle has one household set up."
+        },
+        "week_start": {
+          "name": "Week from",
+          "description": "First day of the week (7 days). Default: this week, Monday to Sunday."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id, list, household and week, and a line already added is not added again."
+        }
+      }
+    },
+    "set_meal_cooked": {
+      "name": "Set meal cooked",
+      "description": "Checks a planned meal off as cooked (a recipe uses up its ingredients from the pantry), or marks it as not cooked, giving back what cooking used.",
+      "fields": {
+        "entity_id": {
+          "name": "Household",
+          "description": "One of the household's entities, e.g. a meal sensor. Optional when only one household is set up."
+        },
+        "slot": {
+          "name": "Meal",
+          "description": "Breakfast, lunch or dinner."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day; not one still ahead. Default: today in the household."
+        },
+        "cooked": {
+          "name": "Cooked",
+          "description": "Off marks the meal as not cooked."
+        }
+      }
+    },
+    "book_bill_due": {
+      "name": "Book bill due",
+      "description": "Records a recurring bill's due as an expense, exactly as in the app.",
+      "fields": {
+        "entity_id": {
+          "name": "Circle",
+          "description": "One of the circle's entities, e.g. its next bill due sensor. Optional when only one circle is set up."
+        },
+        "bill": {
+          "name": "Bill",
+          "description": "The due's id or its bill's id from the next bill due sensor, or the bill's name while only one due of it is waiting."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "Instead of the bill's amount, in its currency, e.g. 84.20."
+        },
+        "spent_on": {
+          "name": "Paid on",
+          "description": "Instead of the due date."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id and the same fields, and Homebears applies it only once within 24 hours."
+        }
+      }
+    },
+    "skip_bill_due": {
+      "name": "Skip bill due",
+      "description": "Skips a recurring bill's due: no expense is recorded for it.",
+      "fields": {
+        "entity_id": {
+          "name": "Circle",
+          "description": "One of the circle's entities, e.g. its next bill due sensor. Optional when only one circle is set up."
+        },
+        "bill": {
+          "name": "Bill",
+          "description": "The due's id or its bill's id from the next bill due sensor, or the bill's name while only one due of it is waiting."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id and the same fields, and Homebears applies it only once within 24 hours."
+        }
+      }
+    },
+    "record_expense": {
+      "name": "Record expense",
+      "description": "Records a shared expense split equally, exactly as in the app: the payer and everyone sharing it are notified. Answers with the expense's id.",
+      "fields": {
+        "entity_id": {
+          "name": "Circle",
+          "description": "One of the circle's entities. Optional when only one circle is set up."
+        },
+        "description": {
+          "name": "Description",
+          "description": "What it was for."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "In the currency's main unit, e.g. 24.90."
+        },
+        "currency": {
+          "name": "Currency",
+          "description": "ISO code as paid, e.g. USD. Default: the circle's main currency."
+        },
+        "paid_by": {
+          "name": "Paid by",
+          "description": "The member's name or id (members sensor)."
+        },
+        "split_with": {
+          "name": "Split with",
+          "description": "Names or ids of who shares it equally (the payer only if they share it). Default: every member."
+        },
+        "spent_on": {
+          "name": "Date",
+          "description": "Default: today."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id and the same fields, and Homebears applies it only once within 24 hours."
+        }
+      }
+    },
+    "record_settlement": {
+      "name": "Record settlement",
+      "description": "Records that one member paid another back, in the circle's main currency. Answers with the settlement's id.",
+      "fields": {
+        "entity_id": {
+          "name": "Circle",
+          "description": "One of the circle's entities. Optional when only one circle is set up."
+        },
+        "paid_by": {
+          "name": "Paid by",
+          "description": "Who paid: the member's name or id."
+        },
+        "paid_to": {
+          "name": "Paid to",
+          "description": "Who received it: the member's name or id."
+        },
+        "amount": {
+          "name": "Amount",
+          "description": "In the main currency's main unit, e.g. 20."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional note."
+        },
+        "request_id": {
+          "name": "Request id",
+          "description": "Makes a retry safe: repeat the call with the same id and the same fields, and Homebears applies it only once within 24 hours."
+        }
+      }
+    },
+    "mark_notifications_read": {
+      "name": "Mark notifications read",
+      "description": "Marks the API key owner's unread notifications of the circle as read, or one of them.",
+      "fields": {
+        "entity_id": {
+          "name": "Circle",
+          "description": "One of the circle's entities, e.g. its unread notifications sensor. Optional when only one circle is set up."
+        },
+        "notification_id": {
+          "name": "Notification id",
+          "description": "Only this one, e.g. from the homebears_notification event."
+        }
+      }
+    }
+  },
+  "issues": {
+    "missing_scopes": {
+      "title": "Homebears key for {circle} lacks new features",
+      "description": "The API key of {circle} can't read everything this integration shows yet (missing: {scopes}), so some entities stay unavailable. Open Homebears → Settings → Integrations → Home Assistant and tap **Allow new features**. No new key is needed; this message goes away within a minute."
+    }
+  },
+  "selector": {
+    "meal_slot": {
+      "options": {
+        "breakfast": "Breakfast",
+        "lunch": "Lunch",
+        "dinner": "Dinner"
       }
     }
   }

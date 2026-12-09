@@ -12,13 +12,20 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.homebears.const import DOMAIN
 
-from .conftest import CIRCLE_URL, HOUSEHOLD_URL, LIST_URL, chore, household, item, occurrence, page, setup_integration
+from .conftest import (
+    CIRCLE_URL,
+    HOUSEHOLD_URL,
+    LIST_URL,
+    chore,
+    household,
+    item,
+    occurrence,
+    page,
+    setup_integration,
+    writes,
+)
 
 CHORES_SENSOR = "sensor.home_chores_open_today"
-
-
-def writes(aioclient_mock: AiohttpClientMocker) -> list[tuple[str, str, Any]]:
-    return [(method, str(url), body) for method, url, body, _ in aioclient_mock.mock_calls if method != "GET"]
 
 
 async def call(hass: HomeAssistant, service: str, data: dict[str, Any]) -> None:

@@ -11,6 +11,8 @@ from aiohttp import ClientError, ClientResponse, ClientSession, ClientTimeout
 PER_PAGE = 100
 # 500 items is the largest list Homebears allows; this bounds a paging loop a broken server could keep going.
 MAX_PAGES = 50
+# Unread notifications have no such cap; past these the count still comes from the API's total.
+NOTIFICATION_PAGES = 5
 TIMEOUT = ClientTimeout(total=20)
 
 type Json = dict[str, Any]
@@ -56,6 +58,9 @@ class HomebearsClient:
 
     async def get_circles(self) -> list[Json]:
         return await self._get_all("/circles")
+
+    async def get_circle(self, circle_id: str) -> Json:
+        return (await self._request("GET", _path("circles", circle_id))).get("data") or {}
 
     async def get_households(self, circle_id: str) -> list[Json]:
         return await self._get_all(_path("circles", circle_id, "households"))
@@ -115,6 +120,39 @@ class HomebearsClient:
             _credit(credited_user_id),
         )
 
+    async def skip_occurrence(self, circle_id: str, household_id: str, occurrence_id: str) -> Json:
+        return await self._request(
+            "POST", self._household(circle_id, household_id) + _path("occurrences", occurrence_id, "skip")
+        )
+
+    async def claim_occurrence(self, circle_id: str, household_id: str, occurrence_id: str) -> Json:
+        return await self._request(
+            "POST", self._household(circle_id, household_id) + _path("occurrences", occurrence_id, "claim")
+        )
+
+    async def get_meal_plan(self, circle_id: str, household_id: str, first: date, last: date) -> list[Json]:
+        """Planned slots from `first` to `last`, both included, by date and slot."""
+        return await self._get_all(
+            self._household(circle_id, household_id) + _path("meal-plan"),
+            {"from": first.isoformat(), "to": last.isoformat()},
+        )
+
+    async def set_meal_cooked(self, circle_id: str, household_id: str, day: date, slot: str, cooked: bool) -> Json:
+        path = self._household(circle_id, household_id) + _path("meal-plan", day.isoformat(), slot, "cooked")
+        return await self._request("POST" if cooked else "DELETE", path)
+
+    async def preview_week_shopping(self, circle_id: str, household_id: str, week: Json) -> list[Json]:
+        """What the planned recipes of `week` (`from`/`to`, default this week) need, merged by name and unit."""
+        path = self._household(circle_id, household_id) + _path("meal-plan", "shopping-preview")
+        return (await self._request("POST", path, week)).get("data") or []
+
+    async def add_week_shopping(
+        self, circle_id: str, household_id: str, list_id: str, lines: list[Json], week: Json
+    ) -> Json:
+        path = self._household(circle_id, household_id) + _path("meal-plan", "shopping")
+        body = {"shopping_list_id": list_id, "lines": lines, **week}
+        return (await self._request("POST", path, body)).get("data") or {}
+
     async def get_pantry(self, circle_id: str) -> list[Json]:
         return await self._get_all(_path("circles", circle_id, "pantry"))
 
@@ -132,6 +170,60 @@ class HomebearsClient:
         body = {"quantity": quantity} if quantity is not None else ({} if amount is None else {"amount": amount})
         return await self._request("POST", _path("circles", circle_id, "pantry", item_id, "restock"), body)
 
+    async def add_low_stock_to_shopping(self, circle_id: str, list_id: str, idempotency_key: str | None = None) -> Json:
+        """Every low or out item where the list's household keeps it, one line each; 422 when there is none."""
+        body = {"shopping_list_id": list_id}
+        path = _path("circles", circle_id, "pantry", "shopping")
+        return (await self._request("POST", path, body, idempotency_key=idempotency_key)).get("data") or {}
+
+    async def get_calendar(self, circle_id: str, first: date, last: date) -> list[Json]:
+        """Calendar items from `first` to `last`, both included (the API allows at most 62 days)."""
+        return await self._get_all(
+            _path("circles", circle_id, "calendar"), {"from": first.isoformat(), "to": last.isoformat()}
+        )
+
+    async def get_dashboard(self, circle_id: str) -> Json:
+        """The app's home screen for one circle; a section the key may not read is left out, not refused."""
+        return (await self._request("GET", "/dashboard", params={"circle_id": circle_id})).get("data") or {}
+
+    async def get_bill_dues(self, circle_id: str) -> list[Json]:
+        """Pending dues by due date; a due only exists from its due date on."""
+        return await self._get_all(_path("circles", circle_id, "bill-dues"))
+
+    async def get_bills(self, circle_id: str) -> list[Json]:
+        """The recurring bills by title, each with its `next_due_on` (None while paused)."""
+        return await self._get_all(_path("circles", circle_id, "bills"))
+
+    async def book_bill_due(
+        self, circle_id: str, due_id: str, changes: Json, idempotency_key: str | None = None
+    ) -> Json:
+        path = _path("circles", circle_id, "bill-dues", due_id, "book")
+        return await self._request("POST", path, changes or None, idempotency_key=idempotency_key)
+
+    async def skip_bill_due(self, circle_id: str, due_id: str, idempotency_key: str | None = None) -> Json:
+        path = _path("circles", circle_id, "bill-dues", due_id, "skip")
+        return await self._request("POST", path, idempotency_key=idempotency_key)
+
+    async def record_expense(self, circle_id: str, expense: Json, idempotency_key: str | None = None) -> Json:
+        path = _path("circles", circle_id, "expenses")
+        return (await self._request("POST", path, expense, idempotency_key=idempotency_key)).get("data") or {}
+
+    async def record_settlement(self, circle_id: str, settlement: Json, idempotency_key: str | None = None) -> Json:
+        path = _path("circles", circle_id, "settlements")
+        return (await self._request("POST", path, settlement, idempotency_key=idempotency_key)).get("data") or {}
+
+    async def get_unread_notifications(self, circle_id: str) -> tuple[list[Json], int]:
+        """The key owner's unread notifications of one circle, newest first (at most a few pages of them), and how
+        many there are."""
+        return await self._get_pages(
+            "/notifications", {"unread": "1", "circle_id": circle_id}, NOTIFICATION_PAGES, truncate=True
+        )
+
+    async def mark_notifications_read(self, circle_id: str, notification_id: str | None = None) -> Json:
+        if notification_id:
+            return await self._request("POST", _path("notifications", notification_id, "read"))
+        return await self._request("POST", "/notifications/read-all", {"circle_id": circle_id})
+
     @staticmethod
     def _items(circle_id: str, list_id: str) -> str:
         return _path("circles", circle_id, "shopping-lists", list_id, "items")
@@ -141,9 +233,16 @@ class HomebearsClient:
         return _path("circles", circle_id, "households", household_id)
 
     async def _get_all(self, path: str, params: dict[str, str] | None = None) -> list[Json]:
+        rows, _ = await self._get_pages(path, params, MAX_PAGES)
+        return rows
+
+    async def _get_pages(
+        self, path: str, params: dict[str, str] | None, max_pages: int, truncate: bool = False
+    ) -> tuple[list[Json], int]:
+        """The rows and the API's total; past `max_pages` an error, or with `truncate` just the rows read so far."""
         rows: list[Json] = []
         page = 1
-        while page <= MAX_PAGES:
+        while page <= max_pages:
             body = await self._request(
                 "GET", path, params={**(params or {}), "page": str(page), "per_page": str(PER_PAGE)}
             )
@@ -151,17 +250,24 @@ class HomebearsClient:
             if not isinstance(data, list):
                 raise HomebearsApiError(200, "unexpected_response", f"{path} did not answer with a list")
             rows.extend(data)
-            if page >= ((body.get("meta") or {}).get("last_page") or page):
-                return rows
+            meta = body.get("meta") or {}
+            if page >= (meta.get("last_page") or page) or (truncate and page == max_pages):
+                return rows, meta.get("total") or len(rows)
             page += 1
-        raise HomebearsApiError(200, "too_many_pages", f"{path} has more than {MAX_PAGES} pages")
+        raise HomebearsApiError(200, "too_many_pages", f"{path} has more than {max_pages} pages")
 
     async def _request(
-        self, method: str, path: str, json: Json | None = None, params: dict[str, str] | None = None
+        self,
+        method: str,
+        path: str,
+        json: Json | None = None,
+        params: dict[str, str] | None = None,
+        idempotency_key: str | None = None,
     ) -> Json:
+        headers = self._headers if idempotency_key is None else {**self._headers, "Idempotency-Key": idempotency_key}
         try:
             async with self._session.request(
-                method, self._base_url + path, headers=self._headers, json=json, params=params, timeout=TIMEOUT
+                method, self._base_url + path, headers=headers, json=json, params=params, timeout=TIMEOUT
             ) as response:
                 return await _read(response)
         except (ClientError, TimeoutError) as err:

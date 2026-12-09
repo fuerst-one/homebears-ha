@@ -4,6 +4,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClientMocker
 
@@ -18,9 +19,12 @@ from .conftest import (
     LIST_ID,
     LIST_URL,
     MEMBERS,
+    NOTIFICATIONS,
     household,
     occurrence,
     page,
+    register_new_areas,
+    scope_error,
     setup_integration,
     shopping_list,
 )
@@ -91,6 +95,9 @@ def mock_api_without_the_list() -> list[tuple[str, dict]]:
         (f"{LIST_URL}/items", page([])),
         (f"{CIRCLE_URL}/households", page([household()])),
         (f"{CIRCLE_URL}/members", page(MEMBERS)),
+        (f"{BASE_URL}/notifications", page(NOTIFICATIONS)),
+        (f"{HOUSEHOLD_URL}/cleaning-tasks", page([])),
+        (f"{HOUSEHOLD_URL}/meal-plan", {"data": []}),
         (
             f"{HOUSEHOLD_URL}/occurrences",
             page([occurrence("o1", "t1", "Empty the dishwasher"), occurrence("o2", "t2", "Take out the bins")]),
@@ -108,8 +115,11 @@ async def test_a_missing_scope_only_drops_that_area(
             "error": {"code": "insufficient_scope", "message": "No.", "details": {"required_scope": "households:read"}}
         },
     )
+    # The bills' payers are named from the members, which need the same scope.
+    aioclient_mock.get(f"{CIRCLE_URL}/members", status=403, json=scope_error("households:read"))
     aioclient_mock.get(f"{CIRCLE_URL}/shopping-lists", json=page([shopping_list()]))
     aioclient_mock.get(f"{LIST_URL}/items", json=page([]))
+    register_new_areas(aioclient_mock)
 
     await setup_integration(hass, config_entry)
 
@@ -133,7 +143,7 @@ async def test_deselected_lists_lose_their_device(
     assert device_registry.async_get_device_by_identifier((DOMAIN, HOUSEHOLD_ID), config_entry.entry_id) is not None
 
 
-async def test_the_circle_device_lasts_while_a_household_is_selected(
+async def test_the_members_sensor_lasts_while_a_household_is_selected(
     hass: HomeAssistant, mock_api, config_entry: MockConfigEntry, device_registry: dr.DeviceRegistry
 ) -> None:
     await setup_integration(hass, config_entry)
@@ -145,5 +155,7 @@ async def test_the_circle_device_lasts_while_a_household_is_selected(
     await hass.config_entries.async_reload(config_entry.entry_id)
     await hass.async_block_till_done()
 
-    assert device_registry.async_get_device_by_identifier((DOMAIN, CIRCLE_ID), config_entry.entry_id) is None
-    assert hass.states.get("sensor.flat_members") is None
+    # The circle keeps its calendar, money and notifications.
+    assert device_registry.async_get_device_by_identifier((DOMAIN, CIRCLE_ID), config_entry.entry_id) is not None
+    assert er.async_get(hass).async_get("sensor.flat_members") is None
+    assert hass.states.get("sensor.flat_unread_notifications") is not None

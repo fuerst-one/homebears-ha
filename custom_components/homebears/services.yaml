@@ -26,7 +26,6 @@ complete_chore:
       selector:
         entity:
           integration: homebears
-          domain: sensor
     chore:
       example: Take out the bins
       selector:
@@ -133,3 +132,219 @@ restock_pantry_item:
           max: 1000000
           step: any
           mode: box
+
+skip_chore:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+    chore:
+      example: Take out the bins
+      selector:
+        text:
+    occurrence_id:
+      selector:
+        text:
+
+claim_chore:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+    chore:
+      example: Take out the bins
+      selector:
+        text:
+    occurrence_id:
+      selector:
+        text:
+
+add_low_stock_to_shopping_list:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: homebears
+          domain: todo
+    request_id:
+      example: ha-low-stock-20261124
+      selector:
+        text:
+
+add_week_to_shopping_list:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          integration: homebears
+          domain: todo
+    household:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    week_start:
+      selector:
+        date:
+    request_id:
+      example: ha-week-2026-48
+      selector:
+        text:
+
+set_meal_cooked:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    slot:
+      required: true
+      selector:
+        select:
+          translation_key: meal_slot
+          options:
+            - breakfast
+            - lunch
+            - dinner
+    date:
+      selector:
+        date:
+    cooked:
+      default: true
+      selector:
+        boolean:
+
+book_bill_due:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    bill:
+      required: true
+      example: Rent
+      selector:
+        text:
+    amount:
+      example: 84.2
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          step: any
+          mode: box
+    spent_on:
+      selector:
+        date:
+    request_id:
+      example: ha-rent-2026-11
+      selector:
+        text:
+
+skip_bill_due:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    bill:
+      required: true
+      example: Rent
+      selector:
+        text:
+    request_id:
+      example: ha-skip-rent-2026-11
+      selector:
+        text:
+
+record_expense:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+    description:
+      required: true
+      example: Pizza
+      selector:
+        text:
+    amount:
+      required: true
+      example: 24.9
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          step: any
+          mode: box
+    currency:
+      example: EUR
+      selector:
+        text:
+    paid_by:
+      required: true
+      example: Anna
+      selector:
+        text:
+    split_with:
+      example: [Anna, Ben]
+      selector:
+        text:
+          multiple: true
+    spent_on:
+      selector:
+        date:
+    request_id:
+      example: ha-pizza-20261124
+      selector:
+        text:
+
+record_settlement:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+    paid_by:
+      required: true
+      example: Ben
+      selector:
+        text:
+    paid_to:
+      required: true
+      example: Anna
+      selector:
+        text:
+    amount:
+      required: true
+      example: 20
+      selector:
+        number:
+          min: 0
+          max: 100000000
+          step: any
+          mode: box
+    note:
+      selector:
+        text:
+    request_id:
+      selector:
+        text:
+
+mark_notifications_read:
+  fields:
+    entity_id:
+      selector:
+        entity:
+          integration: homebears
+          domain: sensor
+    notification_id:
+      selector:
+        text:

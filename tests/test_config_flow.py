@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import AiohttpClien
 
 from custom_components.homebears.const import (
     CONF_BASE_URL,
+    CONF_CALENDAR,
     CONF_CIRCLE_ID,
     CONF_HOUSEHOLDS,
     CONF_PANTRY,
@@ -68,6 +69,7 @@ async def test_user_flow_with_one_circle_goes_straight_to_picking(hass: HomeAssi
     assert selector_values(result, CONF_SHOPPING_LISTS) == [LIST_ID, OTHER_LIST_ID]
     assert selector_values(result, CONF_HOUSEHOLDS) == [HOUSEHOLD_ID]
     assert CONF_PANTRY in form_fields(result)
+    assert CONF_CALENDAR in form_fields(result)
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [HOUSEHOLD_ID]}
@@ -77,8 +79,13 @@ async def test_user_flow_with_one_circle_goes_straight_to_picking(hass: HomeAssi
     assert result["title"] == "Flat"
     assert result["result"].unique_id == CIRCLE_ID
     assert result["data"] == {CONF_BASE_URL: BASE_URL, CONF_API_KEY: API_KEY, CONF_CIRCLE_ID: CIRCLE_ID}
-    # The pantry is on by default when the key may read it.
-    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [HOUSEHOLD_ID], CONF_PANTRY: True}
+    # The pantry is on by default when the key may read it, the calendar always.
+    assert result["options"] == {
+        CONF_SHOPPING_LISTS: [LIST_ID],
+        CONF_HOUSEHOLDS: [HOUSEHOLD_ID],
+        CONF_PANTRY: True,
+        CONF_CALENDAR: True,
+    }
 
 
 async def test_user_flow_asks_for_the_circle_when_there_are_several(
@@ -143,7 +150,7 @@ async def test_picking_nothing_is_an_error(hass: HomeAssistant, mock_api) -> Non
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
+        result["flow_id"], {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: False, CONF_CALENDAR: False}
     )
 
     assert result["type"] is FlowResultType.FORM
@@ -161,9 +168,14 @@ async def test_without_households_scope_only_lists_are_offered(
 
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
-    assert form_fields(result) == {CONF_SHOPPING_LISTS}
+    assert form_fields(result) == {CONF_SHOPPING_LISTS, CONF_CALENDAR}
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID]})
-    assert result["options"] == {CONF_SHOPPING_LISTS: [LIST_ID], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
+    assert result["options"] == {
+        CONF_SHOPPING_LISTS: [LIST_ID],
+        CONF_HOUSEHOLDS: [],
+        CONF_PANTRY: False,
+        CONF_CALENDAR: True,
+    }
 
 
 async def test_a_key_with_only_the_pantry_scope_offers_the_pantry(
@@ -176,9 +188,11 @@ async def test_a_key_with_only_the_pantry_scope_offers_the_pantry(
 
     result = await submit_key(hass, (await start(hass))["flow_id"])
 
-    assert form_fields(result) == {CONF_PANTRY}
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_PANTRY: True})
-    assert result["options"] == {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: True}
+    assert form_fields(result) == {CONF_PANTRY, CONF_CALENDAR}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_PANTRY: True, CONF_CALENDAR: False}
+    )
+    assert result["options"] == {CONF_SHOPPING_LISTS: [], CONF_HOUSEHOLDS: [], CONF_PANTRY: True, CONF_CALENDAR: False}
 
 
 async def test_key_without_any_usable_scope_aborts(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
@@ -198,8 +212,12 @@ async def test_options_flow_changes_the_selection(hass: HomeAssistant, mock_api,
 
     result = await hass.config_entries.options.async_init(config_entry.entry_id)
     assert result["step_id"] == "init"
+    # Entries from before the calendar have it switched on.
+    suggested = {str(key): key.description["suggested_value"] for key in result["data_schema"].schema}
+    assert suggested[CONF_CALENDAR] is True
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID], CONF_HOUSEHOLDS: [], CONF_PANTRY: False}
+        result["flow_id"],
+        {CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID], CONF_HOUSEHOLDS: [], CONF_PANTRY: False, CONF_CALENDAR: False},
     )
     await hass.async_block_till_done()
 
@@ -208,8 +226,10 @@ async def test_options_flow_changes_the_selection(hass: HomeAssistant, mock_api,
         CONF_SHOPPING_LISTS: [LIST_ID, OTHER_LIST_ID],
         CONF_HOUSEHOLDS: [],
         CONF_PANTRY: False,
+        CONF_CALENDAR: False,
     }
     assert hass.states.get("todo.hardware") is not None
+    assert hass.states.get("calendar.flat") is None
 
 
 async def test_reauth_replaces_the_key(hass: HomeAssistant, mock_api, config_entry: MockConfigEntry) -> None:

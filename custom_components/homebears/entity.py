@@ -5,10 +5,8 @@ from __future__ import annotations
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import CONF_BASE_URL, DEFAULT_BASE_URL, DOMAIN
+from .const import APP_URL, CONF_BASE_URL, DEFAULT_BASE_URL, DOMAIN
 from .coordinator import HomebearsCoordinator, Household, ShoppingList
-
-APP_URL = "https://my.homebears.app"
 
 
 class HomebearsEntity(CoordinatorEntity[HomebearsCoordinator]):
@@ -68,7 +66,7 @@ class HouseholdEntity(HomebearsEntity):
 
 
 class CircleEntity(HomebearsEntity):
-    """The circle itself, one device per config entry while a household is selected."""
+    """The circle itself, one device per config entry: its calendar, money, notifications and members."""
 
     def __init__(self, coordinator: HomebearsCoordinator, key: str) -> None:
         super().__init__(coordinator)

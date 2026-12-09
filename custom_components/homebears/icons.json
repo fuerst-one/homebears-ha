@@ -33,11 +33,37 @@
       },
       "household_pantry_items": {
         "default": "mdi:basket-outline"
+      },
+      "meal_breakfast": {
+        "default": "mdi:coffee"
+      },
+      "meal_lunch": {
+        "default": "mdi:food"
+      },
+      "meal_dinner": {
+        "default": "mdi:silverware-fork-knife"
+      },
+      "next_bill_due": {
+        "default": "mdi:receipt-text-clock-outline"
+      },
+      "my_balance": {
+        "default": "mdi:scale-balance"
+      },
+      "unread_notifications": {
+        "default": "mdi:bell-badge-outline"
       }
     },
     "todo": {
       "shopping_list": {
         "default": "mdi:cart"
+      },
+      "chores": {
+        "default": "mdi:broom"
+      }
+    },
+    "calendar": {
+      "calendar": {
+        "default": "mdi:calendar"
       }
     }
   },
@@ -56,6 +82,36 @@
     },
     "restock_pantry_item": {
       "service": "mdi:basket-fill"
+    },
+    "skip_chore": {
+      "service": "mdi:debug-step-over"
+    },
+    "claim_chore": {
+      "service": "mdi:hand-back-right-outline"
+    },
+    "add_low_stock_to_shopping_list": {
+      "service": "mdi:cart-arrow-down"
+    },
+    "add_week_to_shopping_list": {
+      "service": "mdi:calendar-week"
+    },
+    "set_meal_cooked": {
+      "service": "mdi:pot-steam-outline"
+    },
+    "book_bill_due": {
+      "service": "mdi:receipt-text-check-outline"
+    },
+    "skip_bill_due": {
+      "service": "mdi:receipt-text-remove-outline"
+    },
+    "record_expense": {
+      "service": "mdi:cash-plus"
+    },
+    "record_settlement": {
+      "service": "mdi:cash-sync"
+    },
+    "mark_notifications_read": {
+      "service": "mdi:bell-check-outline"
     }
   }
 }

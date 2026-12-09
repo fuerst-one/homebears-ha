@@ -1,11 +1,14 @@
-"""Open-items sensor per shopping list; open chores today, this week and overdue per household; the circle's
-members; and pantry stock sensors for the circle and each household (its own and the shared items)."""
+"""Open-items sensor per shopping list; open chores today, this week and overdue and today's meals per household;
+the circle's members, next bill due, balance and unread notifications; and pantry stock sensors for the circle and
+each household (its own and the shared items)."""
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+from decimal import Decimal
 from typing import Any
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -14,14 +17,22 @@ from .const import (
     CHORES_OPEN_TODAY,
     CHORES_OVERDUE,
     CHORES_THIS_WEEK,
+    MEAL_SLOTS,
     MEMBERS,
+    MY_BALANCE,
+    NEXT_BILL_DUE,
     OPEN_ITEMS,
     PANTRY_EXPIRING,
     PANTRY_ITEMS,
     PANTRY_LOW_STOCK,
+    UNREAD_NOTIFICATIONS,
 )
 from .coordinator import HomebearsConfigEntry, HomebearsCoordinator, Household, ShoppingList
 from .entity import CircleEntity, HouseholdEntity, PantryEntity, ShoppingListEntity
+from .money import from_minor
+
+# Recent unread notifications in the attributes; the state counts them all.
+NOTIFICATIONS_SHOWN = 5
 
 PARALLEL_UPDATES = 0
 
@@ -38,7 +49,16 @@ async def async_setup_entry(
                 for household in data.households.values()
                 for sensor in (ChoresOpenTodaySensor, ChoresThisWeekSensor, ChoresOverdueSensor)
             ),
+            *(
+                MealSensor(entry.runtime_data, household, slot)
+                for household in data.households.values()
+                for slot in MEAL_SLOTS
+            ),
             *([MembersSensor(entry.runtime_data)] if data.households else []),
+            # Even when the key may not read them yet: they fill in once it gets the scopes in the app.
+            NextBillDueSensor(entry.runtime_data),
+            MyBalanceSensor(entry.runtime_data),
+            UnreadNotificationsSensor(entry.runtime_data),
             *(
                 sensor(entry.runtime_data)
                 for sensor in (PantryLowStockSensor, PantryExpiringSensor, PantryItemsSensor)
@@ -138,6 +158,45 @@ class ChoresOverdueSensor(_ChoresSensor):
         return self.household.overdue
 
 
+def meal_title(entry: Json | None) -> str | None:
+    if entry is None:
+        return None
+    return (entry.get("recipe") or {}).get("title") or entry.get("text") or None
+
+
+class MealSensor(HouseholdEntity, SensorEntity):
+    """What the household plans to eat in one slot today; tomorrow's in the attributes."""
+
+    def __init__(self, coordinator: HomebearsCoordinator, household: Household, slot: str) -> None:
+        super().__init__(coordinator, household, meal_key(slot))
+        self.slot = slot
+        self._attr_translation_key = meal_key(slot)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.household.meals is not None
+
+    @property
+    def native_value(self) -> str | None:
+        return meal_title(self.household.meal(self.slot, self.household.today))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        today = self.household.meal(self.slot, self.household.today) or {}
+        tomorrow = self.household.meal(self.slot, self.household.today + timedelta(days=1))
+        return {
+            "date": self.household.today.isoformat(),
+            "recipe_id": (today.get("recipe") or {}).get("id"),
+            # Null until decided, then whether it was cooked.
+            "cooked": today.get("cooked"),
+            "tomorrow": meal_title(tomorrow),
+        }
+
+
+def meal_key(slot: str) -> str:
+    return f"meal_{slot}"
+
+
 class MembersSensor(CircleEntity, SensorEntity):
     """The circle's members, for crediting a chore to someone (`credited_user_id` is a member's `id`)."""
 
@@ -161,6 +220,124 @@ class MembersSensor(CircleEntity, SensorEntity):
             "members": [
                 {"id": member.get("user_id"), "name": member.get("name")}
                 for member in self.coordinator.data.members or []
+            ]
+        }
+
+
+class NextBillDueSensor(CircleEntity, SensorEntity):
+    """The next bill to pay: the oldest due still waiting to be booked or skipped (`pending`, bookable by its
+    `due_id`), else the bill due next (`upcoming`, no due yet). The pending dues in `dues`, the bills to come in
+    `upcoming`."""
+
+    _attr_translation_key = NEXT_BILL_DUE
+    _attr_device_class = SensorDeviceClass.DATE
+
+    def __init__(self, coordinator: HomebearsCoordinator) -> None:
+        super().__init__(coordinator, NEXT_BILL_DUE)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.bill_dues is not None
+
+    @property
+    def native_value(self) -> date | None:
+        bill = self._next()
+        return date.fromisoformat(bill["due_on"]) if bill else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {**(self._next() or {}), "dues": self._pending(), "upcoming": self._upcoming()}
+
+    def _next(self) -> dict[str, Any] | None:
+        # A pending due is never later than today, an upcoming bill never earlier; min() decides all the same.
+        candidates = [*self._pending()[:1], *self._upcoming()[:1]]
+        return min(candidates, key=lambda bill: bill["due_on"]) if candidates else None
+
+    def _pending(self) -> list[dict[str, Any]]:
+        return [
+            self._bill(due, "pending", due.get("id"), due.get("bill_id"), due.get("due_on"))
+            for due in self.coordinator.data.bill_dues or []
+        ]
+
+    def _upcoming(self) -> list[dict[str, Any]]:
+        bills = [b for b in self.coordinator.data.bills or [] if b.get("next_due_on")]
+        return [
+            self._bill(b, "upcoming", None, b.get("id"), b["next_due_on"])
+            for b in sorted(bills, key=lambda b: b["next_due_on"])
+        ]
+
+    def _bill(
+        self, row: Json, status: str, due_id: str | None, bill_id: str | None, due_on: str | None
+    ) -> dict[str, Any]:
+        payer_id = row.get("paid_by_user_id")
+        payer = next((m.get("name") for m in self.coordinator.data.members or [] if m.get("user_id") == payer_id), None)
+        amount_minor, currency = row.get("amount_minor"), row.get("currency") or ""
+        return {
+            "status": status,
+            "due_id": due_id,
+            "bill_id": bill_id,
+            "name": row.get("title"),
+            "due_on": due_on,
+            "amount": None if amount_minor is None else float(from_minor(amount_minor, currency)),
+            "amount_minor": amount_minor,
+            "currency": row.get("currency"),
+            "payer": payer,
+            "payer_id": payer_id,
+        }
+
+
+class MyBalanceSensor(CircleEntity, SensorEntity):
+    """The key owner's net balance in the circle's main currency: positive when the others owe them."""
+
+    _attr_translation_key = MY_BALANCE
+    _attr_device_class = SensorDeviceClass.MONETARY
+
+    def __init__(self, coordinator: HomebearsCoordinator) -> None:
+        super().__init__(coordinator, MY_BALANCE)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.balance is not None
+
+    @property
+    def native_value(self) -> Decimal | None:
+        balance = self.coordinator.data.balance
+        return None if balance is None else from_minor(balance.get("net_minor") or 0, balance.get("currency") or "")
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        return (self.coordinator.data.balance or {}).get("currency")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"balance_minor": (self.coordinator.data.balance or {}).get("net_minor")}
+
+
+class UnreadNotificationsSensor(CircleEntity, SensorEntity):
+    """The key owner's unread notifications of this circle; the newest in the attributes."""
+
+    _attr_translation_key = UNREAD_NOTIFICATIONS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: HomebearsCoordinator) -> None:
+        super().__init__(coordinator, UNREAD_NOTIFICATIONS)
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.notifications is not None
+
+    @property
+    def native_value(self) -> int:
+        notifications = self.coordinator.data.notifications
+        return 0 if notifications is None else notifications.total
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        notifications = self.coordinator.data.notifications
+        newest = notifications.unread[:NOTIFICATIONS_SHOWN] if notifications else []
+        return {
+            "notifications": [
+                {key: n.get(key) for key in ("id", "event", "title", "body", "path", "created_at")} for n in newest
             ]
         }
 

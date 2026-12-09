@@ -111,7 +111,9 @@ async def test_one_request_covers_the_overdue_window_and_this_week(
 ) -> None:
     await setup_integration(hass, config_entry)
 
-    occurrence_calls = [url for _, url, _, _ in aioclient_mock.mock_calls if str(url).startswith(HOUSEHOLD_URL)]
+    occurrence_calls = [
+        url for _, url, _, _ in aioclient_mock.mock_calls if str(url).startswith(f"{HOUSEHOLD_URL}/occ")
+    ]
     assert len(occurrence_calls) == 1
     assert occurrence_calls[0].query["status"] == "open"
     assert occurrence_calls[0].query["from"] == "2026-10-25"

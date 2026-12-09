@@ -1,4 +1,5 @@
-"""Config flow: API key, then circle, then which lists and households to show. No ids to look up by hand."""
+"""Config flow: API key, then circle, then which lists and households to show and whether the calendar. No ids to
+look up by hand."""
 
 from __future__ import annotations
 
@@ -28,11 +29,13 @@ from yarl import URL
 from .api import HomebearsAuthError, HomebearsClient, HomebearsConnectionError, HomebearsError, HomebearsScopeError
 from .const import (
     CONF_BASE_URL,
+    CONF_CALENDAR,
     CONF_CIRCLE_ID,
     CONF_HOUSEHOLDS,
     CONF_PANTRY,
     CONF_SHOPPING_LISTS,
     DEFAULT_BASE_URL,
+    DEFAULT_CALENDAR,
     DOMAIN,
 )
 from .coordinator import HomebearsConfigEntry
@@ -240,6 +243,8 @@ def _selection_schema(offer: Offer) -> vol.Schema:
             )
     if offer.pantry:
         fields[vol.Optional(CONF_PANTRY, default=True)] = BooleanSelector()
+    # Offered even to a key that may not read the calendar yet: the Repair tells how to give it the scope.
+    fields[vol.Optional(CONF_CALENDAR, default=DEFAULT_CALENDAR)] = BooleanSelector()
     return vol.Schema(fields)
 
 
@@ -247,6 +252,7 @@ def _selection(user_input: dict[str, Any]) -> dict[str, Any]:
     return {
         **{key: list(user_input.get(key, [])) for key in (CONF_SHOPPING_LISTS, CONF_HOUSEHOLDS)},
         CONF_PANTRY: bool(user_input.get(CONF_PANTRY, False)),
+        CONF_CALENDAR: bool(user_input.get(CONF_CALENDAR, False)),
     }
 
 
@@ -261,6 +267,8 @@ def _still_offered(selection: Mapping[str, Any], offer: Offer) -> dict[str, Any]
     }
     if offer.pantry:
         kept[CONF_PANTRY] = bool(selection.get(CONF_PANTRY, False))
+    # Entries from before the calendar existed have it on.
+    kept[CONF_CALENDAR] = bool(selection.get(CONF_CALENDAR, DEFAULT_CALENDAR))
     return kept
 
 

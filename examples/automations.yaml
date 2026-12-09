@@ -1,0 +1,152 @@
+# Automations for the Homebears integration's meals, pantry, calendar, money and notifications.
+# Save as config/packages/homebears_automations.yaml (or copy the parts you want). Entity ids assume a circle
+# called "Flat", a household called "Home" and a shopping list called "Groceries"; adjust them to yours.
+
+automation:
+  # Low stock goes on the groceries as soon as the pantry runs low.
+  - id: homebears_low_stock_to_groceries
+    alias: "Homebears: low stock goes on the groceries"
+    triggers:
+      - trigger: event
+        event_type: homebears_pantry_low_stock
+    actions:
+      - action: homebears.add_low_stock_to_shopping_list
+        continue_on_error: true # nothing to add when someone restocked it meanwhile
+        data:
+          entity_id: todo.groceries
+          request_id: "low-{{ trigger.event.data.item_id }}-{{ now().date() }}"
+
+  # Saturday morning: next week's recipes on the shopping list.
+  - id: homebears_week_to_groceries
+    alias: "Homebears: next week's meals on the groceries"
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    conditions:
+      - condition: time
+        weekday: sat
+    actions:
+      - action: homebears.add_week_to_shopping_list
+        data:
+          entity_id: todo.groceries
+          week_start: "{{ (now() + timedelta(days=2)).date() }}"
+          request_id: "week-{{ (now() + timedelta(days=2)).date() }}"
+        response_variable: added
+      - action: notify.family
+        data:
+          message: "Added {{ added.added }} ingredients for next week to the groceries."
+
+  # Dinner reminder an hour before the usual dinner time.
+  - id: homebears_dinner_reminder
+    alias: "Homebears: what's for dinner"
+    triggers:
+      - trigger: time
+        at: "17:30:00"
+    conditions:
+      - condition: template
+        value_template: "{{ states('sensor.home_dinner') not in ['unknown', 'unavailable'] }}"
+    actions:
+      - action: notify.family
+        data:
+          message: "Dinner tonight: {{ states('sensor.home_dinner') }}."
+
+  # A bill became due: remind the payer, with a button that books it. Only on a new due date (`to: ~` ignores
+  # attribute changes), not after a restart, and not for a bill that is only upcoming (it has no due to book yet).
+  - id: homebears_bill_due_reminder
+    alias: "Homebears: bill due reminder"
+    triggers:
+      - trigger: state
+        entity_id: sensor.flat_next_bill_due
+        to: ~
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none
+             and trigger.from_state.state not in ['unknown', 'unavailable']
+             and trigger.to_state.state not in ['unknown', 'unavailable']
+             and trigger.to_state.attributes.status == 'pending' }}
+    actions:
+      - action: notify.mobile_app_phone
+        data:
+          title: "{{ trigger.to_state.attributes.name }} is due"
+          message: >-
+            {{ trigger.to_state.attributes.amount }} {{ trigger.to_state.attributes.currency }},
+            paid by {{ trigger.to_state.attributes.payer }}.
+          data:
+            actions:
+              - action: "HOMEBEARS_BOOK_{{ trigger.to_state.attributes.due_id }}"
+                title: Book it
+
+  - id: homebears_bill_due_book
+    alias: "Homebears: book the bill from the notification"
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.action.startswith('HOMEBEARS_BOOK_') }}"
+    actions:
+      - action: homebears.book_bill_due
+        data:
+          bill: "{{ trigger.event.data.action | replace('HOMEBEARS_BOOK_', '') }}"
+          # A second tap on the button books it only once.
+          request_id: "{{ trigger.event.data.action }}"
+
+  # Every new Homebears notification on the phones too.
+  - id: homebears_forward_notifications
+    alias: "Homebears: forward notifications"
+    triggers:
+      - trigger: event
+        event_type: homebears_notification
+    actions:
+      - action: notify.family
+        data:
+          title: "{{ trigger.event.data.title }}"
+          message: "{{ trigger.event.data.body }}"
+
+  # The calendar's events on the kitchen display, ten minutes ahead.
+  - id: homebears_calendar_heads_up
+    alias: "Homebears: calendar heads-up"
+    triggers:
+      - trigger: calendar
+        event: start
+        offset: "-0:10:00"
+        entity_id: calendar.flat
+    actions:
+      - action: notify.kitchen_display
+        data:
+          message: "In 10 minutes: {{ trigger.calendar_event.summary }}"
+
+  # "Hey, I paid 24.90 for pizza" by voice.
+  - id: homebears_voice_expense
+    alias: "Homebears: record an expense by voice"
+    triggers:
+      - trigger: conversation
+        command:
+          - "{person} paid {amount} for {description}"
+    actions:
+      - action: homebears.record_expense
+        data:
+          paid_by: "{{ trigger.slots.person }}"
+          amount: "{{ trigger.slots.amount | replace(',', '.') | float }}"
+          description: "{{ trigger.slots.description }}"
+      - set_conversation_response: "Recorded {{ trigger.slots.description }}, split with everyone."
+
+  # Mark dinner cooked when the stove has been off for an hour after the evening.
+  - id: homebears_dinner_cooked
+    alias: "Homebears: dinner cooked"
+    triggers:
+      - trigger: state
+        entity_id: switch.stove
+        to: "off"
+        for: "01:00:00"
+    conditions:
+      - condition: time
+        after: "18:00:00"
+      - condition: template
+        value_template: "{{ state_attr('sensor.home_dinner', 'cooked') is none and states('sensor.home_dinner') not in ['unknown', 'unavailable'] }}"
+    actions:
+      - action: homebears.set_meal_cooked
+        data:
+          entity_id: sensor.home_dinner
+          slot: dinner
