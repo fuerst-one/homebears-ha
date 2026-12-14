@@ -38,6 +38,7 @@ ATTR_WEEK_START = "week_start"
 ATTR_REQUEST_ID = "request_id"
 ATTR_DATE = "date"
 ATTR_SLOT = "slot"
+ATTR_DISH = "dish"
 ATTR_COOKED = "cooked"
 ATTR_BILL = "bill"
 ATTR_SPENT_ON = "spent_on"
@@ -122,13 +123,17 @@ ADD_LOW_STOCK_TO_SHOPPING_LIST_SCHEMA = vol.Schema(
     {vol.Required(ATTR_ENTITY_ID): cv.entity_id, vol.Optional(ATTR_REQUEST_ID): REQUEST_ID}
 )
 
-SET_MEAL_COOKED_SCHEMA = vol.Schema(
-    {
-        vol.Optional(ATTR_ENTITY_ID): cv.entity_id,
-        vol.Required(ATTR_SLOT): vol.In(MEAL_SLOTS),
-        vol.Optional(ATTR_DATE): cv.date,
-        vol.Optional(ATTR_COOKED, default=True): cv.boolean,
-    }
+SET_MEAL_COOKED_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional(ATTR_ENTITY_ID): cv.entity_id,
+            vol.Optional(ATTR_SLOT): vol.In(MEAL_SLOTS),
+            vol.Optional(ATTR_DATE): cv.date,
+            vol.Optional(ATTR_DISH): vol.All(cv.string, vol.Length(min=1, max=100)),
+            vol.Optional(ATTR_COOKED, default=True): cv.boolean,
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_SLOT, ATTR_DISH),
 )
 
 BOOK_BILL_DUE_SCHEMA = vol.Schema(
@@ -289,11 +294,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
 
     async def set_meal_cooked(call: ServiceCall) -> None:
         coordinator, household = _household_for(hass, call.data.get(ATTR_ENTITY_ID))
-        day = call.data.get(ATTR_DATE) or household.today
+        cooked = call.data[ATTR_COOKED]
+        dish = call.data.get(ATTR_DISH)
+        # Homebears versions before several dishes per slot only have the slot route, so the dish route is only
+        # taken for a dish that shares its slot (or one this integration hasn't seen).
+        lone = household.lone_dish_slot(dish) if dish else None
         async with raise_for_homebears():
-            await coordinator.client.set_meal_cooked(
-                coordinator.circle_id, household.id, day, call.data[ATTR_SLOT], call.data[ATTR_COOKED]
-            )
+            if dish and lone is None:
+                await coordinator.client.set_dish_cooked(coordinator.circle_id, household.id, dish, cooked)
+            else:
+                day, slot = lone or (call.data.get(ATTR_DATE) or household.today, call.data[ATTR_SLOT])
+                await coordinator.client.set_meal_cooked(coordinator.circle_id, household.id, day, slot, cooked)
         await coordinator.async_request_refresh()
 
     async def book_bill_due(call: ServiceCall) -> None:

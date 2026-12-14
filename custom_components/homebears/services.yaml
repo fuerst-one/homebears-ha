@@ -203,7 +203,6 @@ set_meal_cooked:
           integration: homebears
           domain: sensor
     slot:
-      required: true
       selector:
         select:
           translation_key: meal_slot
@@ -214,6 +213,9 @@ set_meal_cooked:
     date:
       selector:
         date:
+    dish:
+      selector:
+        text:
     cooked:
       default: true
       selector:

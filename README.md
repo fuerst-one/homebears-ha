@@ -100,7 +100,7 @@ household's pantry sensors its own and the shared ones.
 | `sensor.<circle>_pantry_items` | Everything in the pantry | `items` |
 | `sensor.<household>_pantry_low_stock`, `_pantry_expiring`, `_pantry_items` | As above, for the household's own and the shared items | as above |
 | `todo.<household>_chores` | Open chores due today or earlier (up to 30 days back), with their due date, plus the on-demand chores | Ticking one off completes it for the key's owner; adding, renaming and removing happen in the app |
-| `sensor.<household>_breakfast`, `_lunch`, `_dinner` | Today's planned meal (recipe title or text), unknown when nothing is planned | `date`, `recipe_id`, `cooked` (null until decided), `tomorrow` (tomorrow's title) |
+| `sensor.<household>_breakfast`, `_lunch`, `_dinner` | Today's planned meal (recipe title or text); several dishes joined, e.g. `Lemon chicken + Honey carrots` (cut at 255 characters); unknown when nothing is planned | `date`, `dishes` (each with `id`, `title`, `recipe_id`, `cooked`: null until decided), `recipe_id` (the first dish's), `cooked` (true or false once every dish is decided alike, else null), `tomorrow` (tomorrow's titles) |
 | `calendar.<circle>` | On during an event | The circle's calendar: subscribed calendars, plus chores, bills and meals if the key may read them. Can be switched off under **Configure** |
 | `sensor.<circle>_next_bill_due` | The next bill to pay: the oldest due still waiting to be booked or skipped (a due exists from its due date on), else the date the next recurring bill falls due | `status` (`pending`: a due to book or skip, by its `due_id`; `upcoming`: no due yet, `due_id` is null), `bill_id`, `name`, `due_on`, `amount` (e.g. `39.99`), `amount_minor`, `currency`, `payer`, `payer_id`; `dues` lists all waiting ones, `upcoming` the bills to come |
 | `sensor.<circle>_my_balance` | The key owner's balance in the circle's main currency, positive when the others owe them | `balance_minor` |
@@ -261,7 +261,7 @@ automation:
 | Action | Fields | Does |
 | ------ | ------ | ---- |
 | `homebears.add_week_to_shopping_list` | `entity_id` (a Homebears to-do list), `household` (any entity of the household; optional with one), `week_start` (default: this week), `request_id` | Puts the planned recipes' ingredients for the week on the list, scaled and merged, without optional ones and what the pantry has. Answers `{"added": n}`; with `request_id` a retry for the same list, household and week adds no line twice |
-| `homebears.set_meal_cooked` | `entity_id` (any entity of the household, e.g. a meal sensor; optional with one), `slot` (`breakfast`, `lunch`, `dinner`), `date` (default today), `cooked` (default true) | Checks the meal off as cooked (a recipe uses up its ingredients from the pantry) or, with `cooked: false`, gives back what cooking used |
+| `homebears.set_meal_cooked` | `entity_id` (any entity of the household, e.g. a meal sensor; optional with one), `slot` (`breakfast`, `lunch`, `dinner`), `date` (default today), `dish` (instead of `slot` and `date`: one dish's `id` from the sensor's `dishes`), `cooked` (default true) | Checks the meal off as cooked (a recipe uses up its ingredients from the pantry) or, with `cooked: false`, gives back what cooking used. With `slot`, every dish planned for it; with `dish`, only that one |
 
 ### Money actions
 

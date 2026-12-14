@@ -417,11 +417,15 @@
         },
         "slot": {
           "name": "Meal",
-          "description": "Breakfast, lunch or dinner."
+          "description": "Breakfast, lunch or dinner: every dish planned for it. Not needed with a dish."
         },
         "date": {
           "name": "Date",
-          "description": "The day; not one still ahead. Default: today in the household."
+          "description": "The day; not one still ahead. Default: today in the household. Not used with a dish."
+        },
+        "dish": {
+          "name": "Dish",
+          "description": "Only this dish of a meal with several: its id from the meal sensor's dishes attribute."
         },
         "cooked": {
           "name": "Cooked",

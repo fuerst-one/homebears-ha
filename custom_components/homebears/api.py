@@ -138,7 +138,13 @@ class HomebearsClient:
         )
 
     async def set_meal_cooked(self, circle_id: str, household_id: str, day: date, slot: str, cooked: bool) -> Json:
+        """Every dish of the slot."""
         path = self._household(circle_id, household_id) + _path("meal-plan", day.isoformat(), slot, "cooked")
+        return await self._request("POST" if cooked else "DELETE", path)
+
+    async def set_dish_cooked(self, circle_id: str, household_id: str, dish_id: str, cooked: bool) -> Json:
+        """One dish of a slot that holds several."""
+        path = self._household(circle_id, household_id) + _path("meal-plan", "entries", dish_id, "cooked")
         return await self._request("POST" if cooked else "DELETE", path)
 
     async def preview_week_shopping(self, circle_id: str, household_id: str, week: Json) -> list[Json]:

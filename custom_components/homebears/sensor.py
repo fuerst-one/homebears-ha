@@ -9,6 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import MAX_LENGTH_STATE_STATE
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -158,14 +159,26 @@ class ChoresOverdueSensor(_ChoresSensor):
         return self.household.overdue
 
 
-def meal_title(entry: Json | None) -> str | None:
-    if entry is None:
-        return None
-    return (entry.get("recipe") or {}).get("title") or entry.get("text") or None
+def dish_title(dish: Json) -> str | None:
+    return (dish.get("recipe") or {}).get("title") or dish.get("text") or None
+
+
+def meal_title(dishes: list[Json]) -> str | None:
+    """The slot's dishes joined, cut to fit a state."""
+    title = " + ".join(t for t in map(dish_title, dishes) if t)
+    if len(title) <= MAX_LENGTH_STATE_STATE:
+        return title or None
+    return title[: MAX_LENGTH_STATE_STATE - 1].rstrip() + "…"
+
+
+def slot_cooked(dishes: list[Json]) -> bool | None:
+    """True or false once every dish is decided alike, else null."""
+    decided = {d.get("cooked") for d in dishes}
+    return decided.pop() if len(decided) == 1 else None
 
 
 class MealSensor(HouseholdEntity, SensorEntity):
-    """What the household plans to eat in one slot today; tomorrow's in the attributes."""
+    """What the household plans to eat in one slot today (one or more dishes); tomorrow's in the attributes."""
 
     def __init__(self, coordinator: HomebearsCoordinator, household: Household, slot: str) -> None:
         super().__init__(coordinator, household, meal_key(slot))
@@ -178,17 +191,27 @@ class MealSensor(HouseholdEntity, SensorEntity):
 
     @property
     def native_value(self) -> str | None:
-        return meal_title(self.household.meal(self.slot, self.household.today))
+        return meal_title(self.household.dishes(self.slot, self.household.today))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        today = self.household.meal(self.slot, self.household.today) or {}
-        tomorrow = self.household.meal(self.slot, self.household.today + timedelta(days=1))
+        today = self.household.dishes(self.slot, self.household.today)
+        tomorrow = self.household.dishes(self.slot, self.household.today + timedelta(days=1))
         return {
             "date": self.household.today.isoformat(),
-            "recipe_id": (today.get("recipe") or {}).get("id"),
-            # Null until decided, then whether it was cooked.
-            "cooked": today.get("cooked"),
+            # The first dish's, as before a slot could hold several.
+            "recipe_id": next(((d.get("recipe") or {}).get("id") for d in today), None),
+            "cooked": slot_cooked(today),
+            "dishes": [
+                {
+                    "id": d.get("id"),
+                    "title": dish_title(d),
+                    "recipe_id": (d.get("recipe") or {}).get("id"),
+                    # Null until decided, then whether it was cooked.
+                    "cooked": d.get("cooked"),
+                }
+                for d in today
+            ],
             "tomorrow": meal_title(tomorrow),
         }
 

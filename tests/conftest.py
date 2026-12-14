@@ -178,9 +178,17 @@ def mock_api(aioclient_mock: AiohttpClientMocker) -> AiohttpClientMocker:
     return aioclient_mock
 
 
-def meal(day: str, slot: str, text: str | None = None, recipe: tuple[str, str] | None = None, cooked=None) -> dict:
+def meal(
+    day: str,
+    slot: str,
+    text: str | None = None,
+    recipe: tuple[str, str] | None = None,
+    cooked=None,
+    dish_id: str | None = None,
+) -> dict:
+    """One planned dish; a slot may hold several, listed in the order the household gave them."""
     return {
-        "id": f"m-{day}-{slot}",
+        "id": dish_id or f"m-{day}-{slot}",
         "household_id": HOUSEHOLD_ID,
         "date": day,
         "slot": slot,
@@ -305,6 +313,7 @@ def register_new_areas(
     notifications: list[dict[str, Any]] = NOTIFICATIONS,
     agenda: list[dict[str, Any]] | None = AGENDA,
     old_key: bool = False,
+    meal_plan: list[dict[str, Any]] = MEAL_PLAN,
 ) -> None:
     """Meals, calendar, money and notifications; `old_key` answers them like a key with only the four old scopes."""
     if old_key:
@@ -314,7 +323,7 @@ def register_new_areas(
         aioclient_mock.get(f"{CIRCLE_URL}/bills", status=403, json=scope_error("money:read"))
         aioclient_mock.get(f"{BASE_URL}/dashboard", json=dashboard(agenda=None, net_minor=None))
         return
-    aioclient_mock.get(f"{HOUSEHOLD_URL}/meal-plan", json={"data": MEAL_PLAN})
+    aioclient_mock.get(f"{HOUSEHOLD_URL}/meal-plan", json={"data": meal_plan})
     aioclient_mock.get(f"{BASE_URL}/notifications", json=page(notifications))
     aioclient_mock.get(f"{CIRCLE_URL}/bill-dues", json=page(BILL_DUES))
     aioclient_mock.get(f"{CIRCLE_URL}/bills", json=page(BILLS))
@@ -322,7 +331,10 @@ def register_new_areas(
 
 
 def register_api(
-    aioclient_mock: AiohttpClientMocker, pantry: list[dict[str, Any]] | None = PANTRY, old_key: bool = False
+    aioclient_mock: AiohttpClientMocker,
+    pantry: list[dict[str, Any]] | None = PANTRY,
+    old_key: bool = False,
+    meal_plan: list[dict[str, Any]] = MEAL_PLAN,
 ) -> None:
     """The mocks of `mock_api`; `pantry=None` answers the pantry with a missing scope, `old_key=True` the new
     areas like a key with only the four scopes of v0.1."""
@@ -352,7 +364,7 @@ def register_api(
         aioclient_mock.get(f"{CIRCLE_URL}/pantry", status=403, json=SCOPE_ERROR_BODY)
     else:
         aioclient_mock.get(f"{CIRCLE_URL}/pantry", json={"data": pantry})
-    register_new_areas(aioclient_mock, old_key=old_key)
+    register_new_areas(aioclient_mock, old_key=old_key, meal_plan=meal_plan)
 
 
 async def setup_integration(hass: HomeAssistant, entry: MockConfigEntry) -> None:

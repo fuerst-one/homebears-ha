@@ -417,11 +417,15 @@
         },
         "slot": {
           "name": "Mahlzeit",
-          "description": "Frühstück, Mittag- oder Abendessen."
+          "description": "Frühstück, Mittag- oder Abendessen: alle Gerichte, die dafür geplant sind. Mit einem Gericht nicht nötig."
         },
         "date": {
           "name": "Datum",
-          "description": "Der Tag; keiner, der noch bevorsteht. Standard: heute im Haushalt."
+          "description": "Der Tag; keiner, der noch bevorsteht. Standard: heute im Haushalt. Wird mit einem Gericht nicht gebraucht."
+        },
+        "dish": {
+          "name": "Gericht",
+          "description": "Nur dieses Gericht einer Mahlzeit mit mehreren: seine ID aus dem Attribut dishes des Mahlzeiten-Sensors."
         },
         "cooked": {
           "name": "Gekocht",

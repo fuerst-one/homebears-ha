@@ -108,8 +108,17 @@ class Household:
         today = self.today.isoformat()
         return [o for o in self.open_chores if (o.get("due_on") or "") <= today]
 
-    def meal(self, slot: str, day: date) -> Json | None:
-        return next((m for m in self.meals or [] if m.get("slot") == slot and m.get("date") == day.isoformat()), None)
+    def lone_dish_slot(self, dish_id: str) -> tuple[date, str] | None:
+        """The day and slot of a known dish that is the only one planned there."""
+        dish = next((m for m in self.meals or [] if m.get("id") == dish_id), None)
+        if dish is None:
+            return None
+        day = date.fromisoformat(dish["date"])
+        return (day, dish["slot"]) if len(self.dishes(dish["slot"], day)) == 1 else None
+
+    def dishes(self, slot: str, day: date) -> list[Json]:
+        """The slot's planned dishes in the household's order (the API lists them by position)."""
+        return [m for m in self.meals or [] if m.get("slot") == slot and m.get("date") == day.isoformat()]
 
 
 @dataclass(frozen=True, slots=True)
